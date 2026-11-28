@@ -141,7 +141,8 @@ export function featuresOn(p: { captureEnabled?: boolean; captureTitles?: boolea
     bug, so the updater logs it and tries again later (sync and the feed never report theirs either). */
 export function isNetworkError(error: unknown): boolean {
     const text = error instanceof Error ? `${(error as { code?: unknown }).code ?? ""} ${error.message}` : String(error);
-    return /net::ERR_|\b(ENOTFOUND|ETIMEDOUT|ECONNRESET|ECONNREFUSED|ECONNABORTED|EAI_AGAIN|ENETUNREACH|ENETDOWN|EHOSTUNREACH|EPIPE)\b|socket hang up/.test(text);
+    // GitHub's own outage (a 502/503/504 page from its gateway) is the same: nothing here to fix (0.18.9, "504 Gateway Time-out").
+    return /net::ERR_|\b(ENOTFOUND|ETIMEDOUT|ECONNRESET|ECONNREFUSED|ECONNABORTED|EAI_AGAIN|ENETUNREACH|ENETDOWN|EHOSTUNREACH|EPIPE)\b|socket hang up|HttpError: 50[234]\b|Gateway Time-?out|Bad Gateway|Service Unavailable/.test(text);
 }
 
 export function asError(value: unknown): Error {

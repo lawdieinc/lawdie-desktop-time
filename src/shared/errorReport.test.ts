@@ -73,5 +73,8 @@ describe("error reports", () => {
         expect(isNetworkError(new Error("Cannot parse releases feed: Unexpected token < in JSON"))).toBe(false);
         expect(isNetworkError(new Error("sha512 checksum mismatch"))).toBe(false);
         expect(isNetworkError(new Error("HttpError: 404"))).toBe(false);
+        expect(isNetworkError(new Error("Cannot parse releases feed: Error: Unable to find latest version on GitHub, please ensure a production release exists: HttpError: 504 \"method: GET url: https://github.com/x/releases.atom\n\nData:\n<html><body><h1>504 Gateway Time-out</h1>"))).toBe(true);
+        expect(isNetworkError(new Error("HttpError: 503 Service Unavailable"))).toBe(true);
+        expect(isNetworkError(new Error("HttpError: 500"))).toBe(false);
     });
 });
