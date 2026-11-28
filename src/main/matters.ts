@@ -21,6 +21,16 @@ export const SUGGEST_ON_OPEN_MS = 10 * 60_000;
 /** Summary requests a round (40 sittings each): a few normally, many on the first round of a run to clear a backlog. */
 const SUMMARY_ROUNDS = 5;
 const SUMMARY_BACKLOG_ROUNDS = 40;
+/** After Kiwi fails to answer which local matters are its own, the question waits this long before it is asked again. */
+export const JOINS_RETRY_MS = 6 * 60 * 60_000;
+
+/** The computer has to be connected again: the person's to fix, so the round stops and says so. */
+const disconnected = (err: unknown): err is KiwiFailure => err instanceof KiwiFailure && (err.code === "device_revoked" || err.code === "invalid_token");
+/** Kiwi never answered (offline, or a slow model past the timeout): not a bug here, so logged and not reported, as sync and the feed do. */
+function reportUnlessTransport(scope: string, err: unknown): void {
+    if (err instanceof KiwiFailure && err.code === "transport") console.warn(`[${scope}]`, err.message);
+    else report(scope, err);
+}
 
 export class Matters {
     private timer: NodeJS.Timeout | null = null;
@@ -31,6 +41,8 @@ export class Matters {
     private unansweredMatters = new Set<string>();
     private unansweredSittings = new Set<string>();
     private noSummaryRoute = false;
+    /** Joins are not asked before this (after a failure), so a Kiwi that hangs on them costs one timeout, not every round. */
+    private joinsAfter = 0;
     /** The first round of a run clears the backlog (sittings from before an update, or a week away); later rounds are small. */
     private summaryBacklogCleared = false;
 
@@ -57,19 +69,25 @@ export class Matters {
         this.store.setMatterStatus(true, null);
         try {
             const client = new KiwiClient(kiwi.serverURL, token, fetch, 120_000, PRODUCTS.kiwi.label);
-            const joins = joinRequest(this.store.workspace);
-            if (joins) {
+            // Which local matters are Kiwi's. A failure here (Kiwi's model hanging past the timeout did, every
+            // round, from 0.18.8) waits JOINS_RETRY_MS and leaves summaries, naming and drafting to go on.
+            const joins = Date.now() >= this.joinsAfter ? joinRequest(this.store.workspace) : null;
+            if (joins) try {
                 const account = this.store.workspace.feed?.account;
                 const answer = await client.joins(joins);
                 if (this.store.workspace.preferences.suggestMatters && this.store.workspace.feed?.account === account && this.store.workspace.sync?.targets.some((t) => t === kiwi || (t.product === "kiwi" && t.deviceID === kiwi.deviceID))) this.store.change((w) => applyJoins(w, joins, answer));
+            } catch (err) {
+                if (disconnected(err)) throw err;
+                this.joinsAfter = Date.now() + JOINS_RETRY_MS;
+                reportUnlessTransport("joins", err);
             }
             // Summaries first: a sitting's line helps name its matter and draft its row. A failure
             // here (a Kiwi without the route yet, a slow model) leaves naming and drafting to go on.
             if (!this.noSummaryRoute) try { await this.summarise(client); } catch (err) {
-                if (err instanceof KiwiFailure && (err.code === "device_revoked" || err.code === "invalid_token")) throw err;
+                if (disconnected(err)) throw err;
                 // A Kiwi from before summaries (404): not a bug, and not asked again this run.
                 if (err instanceof KiwiFailure && err.status === 404) this.noSummaryRoute = true;
-                else report("summaries", err);
+                else reportUnlessTransport("summaries", err);
             }
             for (let round = 0; round < 10; round++) {
                 const request = matterRequest(this.store.workspace);
@@ -99,9 +117,8 @@ export class Matters {
             // A slow or failed answer only means suggestions come later (the next round is
             // at most 30 minutes away), so it is not the person's problem: logged, not shown.
             // Only a disconnected computer is theirs to fix.
-            report("matters", err);
-            const theirs = err instanceof KiwiFailure && (err.code === "device_revoked" || err.code === "invalid_token");
-            this.store.setMatterStatus(false, theirs ? err.message : null);
+            reportUnlessTransport("matters", err);
+            this.store.setMatterStatus(false, disconnected(err) ? err.message : null);
         } finally {
             this.running = false;
         }

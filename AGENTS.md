@@ -722,3 +722,9 @@ large in the app (`ShotViewer`: ← →, Escape, Open in viewer). "switched to <
 sitting's line says it); other endings (browser, lock, calendar) stay. Kiwi's summary prompt (`desktopSummaries.ts`, Kiwi
 `lawdie-main`) asks for specific lines, 20 words, and takes `images` (at most three a sitting,
 20 a request). Seen through the harness.
+2026-11-28, from Honeybadger (165 "Could not reach Kiwi … timeout" in matters on 0.18.8): the trace's line was `client.joins()`,
+the first call of the AI round, so a Kiwi that hung on `/desktop-time/joins` past the 120 s timeout stopped every round before
+summaries, naming and drafts (one install had 1,940 pending sittings, 665 summarised). Joins now fail on their own: the round
+goes on, and joins wait `JOINS_RETRY_MS` (6 h) before they are asked again; a disconnected computer still stops the round. A
+transport failure (`KiwiFailure` "transport": offline or timed out) in joins, summaries or the round is logged, not reported,
+as sync and the feed already do. Tested in `src/main/matters.test.ts`. Kiwi's side (why joins hangs) is not looked at yet.
