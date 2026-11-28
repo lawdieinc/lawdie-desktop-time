@@ -118,8 +118,12 @@ export class Screenshots {
         });
     }
 
+    /** A window the OS does not offer or gives back empty (full screen, another Space, a system window) is expected and
+        only logged; a timeout or a thrown error is reported. Each kind once a run. */
     private fail(kind: string, message: string): false {
-        if (!this.warned.has(kind)) report("screenshots", new Error(message), { reason: kind });
+        if (this.warned.has(kind)) return false;
+        if (kind === "not-found" || kind === "empty") console.warn("[screenshots]", message);
+        else report("screenshots", new Error(message), { reason: kind });
         this.warned.add(kind);
         return false;
     }

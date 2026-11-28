@@ -728,3 +728,5 @@ summaries, naming and drafts (one install had 1,940 pending sittings, 665 summar
 goes on, and joins wait `JOINS_RETRY_MS` (6 h) before they are asked again; a disconnected computer still stops the round. A
 transport failure (`KiwiFailure` "transport": offline or timed out) in joins, summaries or the round is logged, not reported,
 as sync and the feed already do. Tested in `src/main/matters.test.ts`. Kiwi's side (why joins hangs) is not looked at yet.
+Same day: a screenshot of a window macOS does not offer or gives back empty (`not-found`, `empty`: full screen, another
+Space) is logged, not reported (9 Honeybadger notices across 0.17.0–0.18.8, nothing to fix); a timeout or thrown error is still reported.
