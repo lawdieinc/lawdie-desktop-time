@@ -730,3 +730,7 @@ transport failure (`KiwiFailure` "transport": offline or timed out) in joins, su
 as sync and the feed already do. Tested in `src/main/matters.test.ts`. Kiwi's side (why joins hangs) is not looked at yet.
 Same day: a screenshot of a window macOS does not offer or gives back empty (`not-found`, `empty`: full screen, another
 Space) is logged, not reported (9 Honeybadger notices across 0.17.0–0.18.8, nothing to fix); a timeout or thrown error is still reported.
+Same day, seen live on this Mac (0.18.7, Honeybadger 23:27 UTC): 11 s after launch the token decrypted to garbage and went out as
+the Authorization header ("Cannot convert argument to a ByteString … index 12 … 65533", the same on Nov 22), while a sync five minutes
+later read it right. `TokenFile.load()` now returns null for anything but printable ASCII (tokens are `ldt_` + base64url), so the round
+waits for the next try. Tested in `src/main/sync.test.ts`.

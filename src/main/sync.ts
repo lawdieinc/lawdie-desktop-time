@@ -25,7 +25,11 @@ export class TokenFile {
         if (!existsSync(this.path)) return null;
         const data = readFileSync(this.path);
         try {
-            return safeStorage.isEncryptionAvailable() ? safeStorage.decryptString(data) : data.toString("utf8");
+            const token = safeStorage.isEncryptionAvailable() ? safeStorage.decryptString(data) : data.toString("utf8");
+            // Just after launch macOS can decrypt with the wrong key and hand back garbage rather than fail (seen on
+            // 0.18.7: "Cannot convert argument to a ByteString … index 12 … 65533", the same each time, while a load
+            // minutes later was right). A token is printable ASCII; anything else is not read yet, and the next round asks again.
+            return /^[\x21-\x7e]+$/.test(token) ? token : null;
         } catch {
             return null;
         }
