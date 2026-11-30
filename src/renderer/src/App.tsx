@@ -146,8 +146,10 @@ export function App(): ReactNode {
         <div className="shell">
             <aside className="sidebar">
                 <div className="brand">
+                    {w.demo?.seed === "davis-law-group" ? <DavisIdentity /> : <>
                     <span className="marks"><img src={mark} alt="" className="brand-mark" draggable={false} /><img src={wordmark} alt="Lawdie" className="wordmark" draggable={false} /></span>
                     <h1 className="display">Time capture</h1>
+                    </>}
                 </div>
                 <p className="eyebrow">Workspace</p>
                 <nav data-tour="nav">
@@ -170,7 +172,6 @@ export function App(): ReactNode {
                     </button>
                     {state.updateReady && <button type="button" className="primary" onClick={() => void window.lawdie.installUpdate()}>Install update</button>}
                 </div>
-                {w.demo?.seed === "davis-law-group" && <DavisIdentity />}
                 <div className="account">
                     <span className="avatar">{w.profile ? w.profile.name[0] : "L"}</span>
                     <div><strong className="small">{w.profile ? `${w.profile.name} · ${w.profile.timekeeper}` : "Personal workspace"}</strong><p className="muted tiny">{w.sync?.targets[0]?.accountEmail ?? (connected ? `Synced to ${destinationLabel(w.sync?.targets.map((t) => t.product) ?? [])}` : "Local • No account needed")}</p></div>

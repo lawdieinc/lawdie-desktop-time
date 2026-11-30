@@ -563,6 +563,5 @@ button.copy.copied .ico { color: var(--accent); }
 .pick-app-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pick-app input[type="checkbox"] { width: auto; flex: none; margin: 0; accent-color: var(--accent); }
 
-.davis-identity { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 16px 8px; text-align: center; }
-.davis-identity img { width: 82px; height: auto; object-fit: contain; }
-.davis-identity strong { font-size: 13px; }
+.davis-identity { display: flex; justify-content: flex-start; padding: 2px 0 4px; }
+.davis-identity img { width: 132px; height: auto; object-fit: contain; }
