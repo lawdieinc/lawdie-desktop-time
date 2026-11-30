@@ -1,0 +1,81 @@
+{
+  "firm": "The Davis Law Group",
+  "login": "davislawgroup@lawdie.ai",
+  "timekeeper": {
+    "key": "whitlock",
+    "name": "Calder Whitlock",
+    "title": "Attorney, Real Estate",
+    "role": "attorney",
+    "rate": 325
+  },
+  "matters": [
+    {
+      "key": "okerlund_plan",
+      "number": "2026-EP-0311",
+      "name": "Okerlund, Harlan and Ruth - Estate plan",
+      "client": "Harlan Okerlund",
+      "archived": false
+    },
+    {
+      "key": "tolliver_estate",
+      "number": "2026-PR-0274",
+      "name": "Estate of Marguerite Tolliver",
+      "client": "Dana Tolliver",
+      "archived": false
+    },
+    {
+      "key": "cottonwood_purchase",
+      "number": "2026-RE-0298",
+      "name": "Cottonwood Draw Holdings - Purchase of 14 acres, Orchard Mesa",
+      "client": "Cottonwood Draw Holdings, LLC",
+      "archived": false
+    },
+    {
+      "key": "sagewater_formation",
+      "number": "2026-BZ-0263",
+      "name": "Sagewater Cycle Works - Formation and operating agreement",
+      "client": "Sagewater Cycle Works, LLC",
+      "archived": false
+    },
+    {
+      "key": "halloran_easement",
+      "number": "2026-RE-0305",
+      "name": "Halloran - Access easement, Spring Creek Road",
+      "client": "Wren Halloran",
+      "archived": false
+    },
+    {
+      "key": "juniper_lease",
+      "number": "2025-RE-0188",
+      "name": "Juniper Flats Storage - Commercial tenant in default",
+      "client": "Juniper Flats Storage, LLC",
+      "archived": true
+    }
+  ],
+  "capturedTime": [
+    [
+      "cottonwood_purchase",
+      5,
+      "whitlock",
+      0.6,
+      "Title",
+      "Reviewed title commitment exception 11 (ditch rights not of record)."
+    ],
+    [
+      "cottonwood_purchase",
+      2,
+      "whitlock",
+      0.4,
+      "Correspondence",
+      "Letter to the seller's side asking for the ditch company share certificate."
+    ],
+    [
+      "halloran_easement",
+      3,
+      "whitlock",
+      0.5,
+      "Drafting",
+      "Finished the access and utility easement agreement and survey exhibit."
+    ]
+  ]
+}

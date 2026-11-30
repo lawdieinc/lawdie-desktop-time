@@ -1,3 +1,4 @@
+import { DavisIdentity } from "./DavisIdentity";
 import { createPortal } from "react-dom";
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { createSharer, type AppState } from "@shared/state";
@@ -169,6 +170,7 @@ export function App(): ReactNode {
                     </button>
                     {state.updateReady && <button type="button" className="primary" onClick={() => void window.lawdie.installUpdate()}>Install update</button>}
                 </div>
+                {w.demo?.seed === "davis-law-group" && <DavisIdentity />}
                 <div className="account">
                     <span className="avatar">{w.profile ? w.profile.name[0] : "L"}</span>
                     <div><strong className="small">{w.profile ? `${w.profile.name} · ${w.profile.timekeeper}` : "Personal workspace"}</strong><p className="muted tiny">{w.sync?.targets[0]?.accountEmail ?? (connected ? `Synced to ${destinationLabel(w.sync?.targets.map((t) => t.product) ?? [])}` : "Local • No account needed")}</p></div>
