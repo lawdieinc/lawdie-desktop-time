@@ -1,0 +1,82 @@
+{
+  "firm": "Murphy, Falcon & Murphy",
+  "address": [
+    "One South Street, 30th Floor",
+    "Baltimore, Maryland 21202"
+  ],
+  "login": "yourfirm@lawdie.ai",
+  "today": "2026-12-04",
+  "hero": "MFM-26-0187",
+  "timekeeper": {
+    "key": "ashworth",
+    "name": "Daniel R. Ashworth",
+    "title": "Partner",
+    "role": "attorney"
+  },
+  "matters": [
+    {
+      "key": "whitaker",
+      "number": "MFM-26-0187",
+      "name": "Whitaker, Darnell (MedMal)",
+      "client": "Darnell Whitaker",
+      "type": "Medical malpractice",
+      "archived": false
+    },
+    {
+      "key": "fairbanks",
+      "number": "MFM-25-0412",
+      "name": "Fairbanks, Odessa (MedMal)",
+      "client": "Odessa Fairbanks",
+      "type": "Medical malpractice",
+      "archived": false
+    },
+    {
+      "key": "mcoleman",
+      "number": "MFM-25-0468",
+      "name": "Coleman, Marcus (MedMal)",
+      "client": "Marcus Coleman",
+      "type": "Medical malpractice",
+      "archived": false
+    },
+    {
+      "key": "adeyemi",
+      "number": "MFM-26-0093",
+      "name": "Adeyemi, Folasade (MedMal)",
+      "client": "Folasade Adeyemi",
+      "type": "Medical malpractice",
+      "archived": false
+    },
+    {
+      "key": "prentiss",
+      "number": "MFM-26-0141",
+      "name": "Prentiss, Leonard (WD)",
+      "client": "Leonard Prentiss",
+      "type": "Wrongful death and survival (medical)",
+      "archived": false
+    },
+    {
+      "key": "bcoleman",
+      "number": "MFM-26-0206",
+      "name": "Coleman, Bernice (Premises)",
+      "client": "Bernice Coleman",
+      "type": "Premises liability",
+      "archived": false
+    },
+    {
+      "key": "nakamura",
+      "number": "MFM-26-0259",
+      "name": "Nakamura, Elaine (Premises)",
+      "client": "Elaine Nakamura",
+      "type": "Premises liability",
+      "archived": false
+    },
+    {
+      "key": "ruffin",
+      "number": "MFM-25-0530",
+      "name": "Ruffin, Jamal (Lead)",
+      "client": "Jamal Ruffin",
+      "type": "Lead paint poisoning",
+      "archived": false
+    }
+  ]
+}
