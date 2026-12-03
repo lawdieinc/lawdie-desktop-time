@@ -123,7 +123,8 @@ function notify(store: Store, title: string, body: string): void {
  */
 function missingPermissions(store: Store, capture: Capture): AppState["missing"] {
     const p = store.workspace.preferences;
-    if (process.platform !== "darwin" || !p.captureEnabled) return { screenRecording: false, accessibility: false };
+    // The Vanguard demo shows capture as on but never starts it, so there is no permission it can be missing.
+    if (process.platform !== "darwin" || !p.captureEnabled || vanguard) return { screenRecording: false, accessibility: false };
     return {
         screenRecording: (p.captureTitles && capture.titlesRefused) || ((p.captureTitles || p.captureScreenshots === true) && systemPreferences.getMediaAccessStatus("screen") !== "granted"),
         accessibility: p.captureScreenText && !systemPreferences.isTrustedAccessibilityClient(false),
