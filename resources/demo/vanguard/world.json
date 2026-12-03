@@ -1,0 +1,123 @@
+{
+  "firm": "Vanguard Visa Law PC",
+  "address": [
+    "Silicon Valley | Chicago | DC Metro"
+  ],
+  "login": "vanguardvisa@lawdie.ai",
+  "today": "2026-12-04",
+  "hero": "2026-EB1-0147",
+  "timekeeper": {
+    "key": "okafor",
+    "name": "Daniel Okafor",
+    "title": "Senior Attorney, Extraordinary Ability and National Interest",
+    "role": "attorney",
+    "rate": 420
+  },
+  "matters": [
+    {
+      "key": "raghunathan",
+      "number": "2026-EB1-0147",
+      "name": "Raghunathan, Kavya - EB-1A, machine learning research",
+      "client": "Kavya Raghunathan",
+      "archived": false
+    },
+    {
+      "key": "lindahl",
+      "number": "2026-O1-0162",
+      "name": "Lindahl, Jonas - O-1A, founder of Tidewater Labs",
+      "client": "Jonas Lindahl",
+      "archived": false
+    },
+    {
+      "key": "adeyemi",
+      "number": "2026-NIW-0139",
+      "name": "Adeyemi, Folake - EB-2 NIW, grid-scale battery storage",
+      "client": "Folake Adeyemi",
+      "archived": false
+    },
+    {
+      "key": "zhao",
+      "number": "2026-EB1-0118",
+      "name": "Zhao, Wenli - EB-1A, computational biology",
+      "client": "Wenli Zhao",
+      "archived": false
+    },
+    {
+      "key": "corvid_mobility",
+      "number": "2026-GM-0125",
+      "name": "Corvid Systems - Global mobility program",
+      "client": "Corvid Systems, Inc.",
+      "archived": false
+    },
+    {
+      "key": "corvid_tanaka",
+      "number": "2026-H1B-0171",
+      "name": "Corvid Systems - H-1B extension, Mika Tanaka",
+      "client": "Corvid Systems, Inc.",
+      "archived": false
+    },
+    {
+      "key": "haddad",
+      "number": "2026-LIT-0093",
+      "name": "Haddad v. USCIS - Mandamus, delayed I-485",
+      "client": "Samir Haddad",
+      "archived": false
+    },
+    {
+      "key": "petrov",
+      "number": "2026-EB1-0064",
+      "name": "Petrov, Dimitar - EB-1A, distributed systems",
+      "client": "Dimitar Petrov",
+      "archived": false
+    },
+    {
+      "key": "moreau",
+      "number": "2025-O1-0041",
+      "name": "Moreau, Camille - O-1A, product design",
+      "client": "Camille Moreau",
+      "archived": true
+    }
+  ],
+  "capturedTime": [
+    [
+      "raghunathan",
+      5,
+      "okafor",
+      1.2,
+      "Drafting",
+      "Revised the original-contributions section around the CALIBER benchmark adoption evidence."
+    ],
+    [
+      "zhao",
+      4,
+      "okafor",
+      0.8,
+      "Review",
+      "Mapped the RFE concerns on major significance and sustained acclaim to the response outline."
+    ],
+    [
+      "adeyemi",
+      3,
+      "okafor",
+      0.4,
+      "Correspondence",
+      "Reviewed the I-140 receipt and explained the pending premium review and priority-date position."
+    ],
+    [
+      "petrov",
+      2,
+      "okafor",
+      0.5,
+      "Review",
+      "Reviewed the adjustment packet checklist ahead of the December 9 medical exam."
+    ],
+    [
+      "raghunathan",
+      1,
+      "okafor",
+      1.4,
+      "Drafting",
+      "Updated the criteria map for judging, scholarly articles, original contributions and high salary; flagged the unsigned Aalto letter and outdated wage comparison."
+    ]
+  ]
+}
