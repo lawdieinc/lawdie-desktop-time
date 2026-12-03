@@ -1,3 +1,4 @@
+import { MurphyIdentity } from "./MurphyIdentity";
 import { createPortal } from "react-dom";
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { createSharer, type AppState } from "@shared/state";
@@ -145,8 +146,10 @@ export function App(): ReactNode {
         <div className="shell">
             <aside className="sidebar">
                 <div className="brand">
+                    {w.demo?.seed === "murphy-falcon" ? <MurphyIdentity /> : <>
                     <span className="marks"><img src={mark} alt="" className="brand-mark" draggable={false} /><img src={wordmark} alt="Lawdie" className="wordmark" draggable={false} /></span>
                     <h1 className="display">Time capture</h1>
+                    </>}
                 </div>
                 <p className="eyebrow">Workspace</p>
                 <nav data-tour="nav">
