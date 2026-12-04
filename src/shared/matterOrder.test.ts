@@ -64,4 +64,12 @@ describe("a matter made by hand", () => {
         expect(e.projectID).toBe(p.id);
         expect(e.hourlyRate).toBe(300);
     });
+
+    // Found in review: a waiting sitting counted from its first moment to its last, whatever was cut out of it.
+    it("counts a waiting sitting's own time, not its span", () => {
+        const w = emptyWorkspace();
+        const t = (m: number): string => new Date(Date.UTC(2026, 11, 3, 9, m)).toISOString();
+        w.activities.push({ id: "x", app: "Browser", ownerID: "b", title: null, startedAt: t(0), endedAt: t(180), endedBy: "switched", disposition: "pending", matter: "A", sittings: [{ startedAt: t(0), endedAt: t(5) }, { startedAt: t(175), endedAt: t(180) }] });
+        expect(matterUse(w).get("a")!.seconds).toBe(600);
+    });
 });

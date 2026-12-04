@@ -882,6 +882,7 @@ export function keepLines(w: Workspace, lines: KeepLine[], now: number): TimeEnt
 export function foldInto(w: Workspace, entryID: string, activityIDs: string[], input: Partial<KeepInput>, now: number): TimeEntry {
     const target = w.entries.find((e) => e.id === entryID);
     if (!target) throw new WorkspaceError("That entry no longer exists.");
+    if (target.admin) throw new WorkspaceError("That entry is non-billable admin. Keep this time on its own.");
     if ((input.billable !== undefined && input.billable !== target.billable) || (input.hourlyRate !== undefined && input.hourlyRate !== target.hourlyRate)) throw new WorkspaceError("Keep this time separately: its billable choice or rate differs from the kept entry.");
     // Use the same reviewed bounds, idle removal and import checks as an ordinary keep.
     const addition = keepStretch(w, activityIDs, { ...input, description: input.description?.trim() || target.description, projectID: target.projectID, billable: input.billable ?? target.billable }, now);
@@ -1225,6 +1226,8 @@ export function keptMatch(w: Workspace, activityIDs: readonly string[]): TimeEnt
     const candidates = w.entries.filter((e) => {
         // Never across days (2026-12-04): an entry is one day's time, so yesterday's entry is never offered today's.
         if (dayOf(ms(e.startedAt)) !== dayOf(start)) return false;
+        // Non-billable admin is never offered: reopening it would turn it back into time on a matter.
+        if (e.admin) return false;
         if (e.source !== "desktop" || declined.has(e.id) || ms(e.endedAt) > start || start - ms(e.endedAt) > MERGE_WINDOW_MS) return false;
         const from = [e.activityID, ...(e.activityIDs ?? [])].filter((id): id is string => !!id).map((id) => w.activities.find((a) => a.id === id));
         if (!from.length || from.some((a) => !a || a.disposition !== "kept")) return false;
@@ -1263,6 +1266,7 @@ const dayOf = (t: number): string => { const d = new Date(t); return `${d.getFul
 export function mergeIntoEntry(w: Workspace, activityIDs: readonly string[], entryID: string): void {
     const entry = w.entries.find((e) => e.id === entryID);
     if (!entry || entry.source !== "desktop") throw new WorkspaceError("That entry is no longer there to merge into.");
+    if (entry.admin) throw new WorkspaceError("That entry is non-billable admin. Keep this time on its own.");
     const fresh = w.activities.filter((a) => activityIDs.includes(a.id) && a.disposition === "pending");
     if (!fresh.length) throw new WorkspaceError("This activity has already been reviewed.");
     if (fresh.some((a) => dayOf(ms(a.startedAt)) !== dayOf(ms(entry.startedAt)))) throw new WorkspaceError("That entry is from another day. Time is kept day by day, so this is kept as its own entry.");
@@ -1731,11 +1735,13 @@ export type SyncRequest = {
 export const syncableEntry = (e: Pick<TimeEntry, "status" | "admin">): boolean => !e.admin && (!e.status || e.status === "draft");
 
 export function syncRequest(w: Workspace, appVersion: string, timeZone: string | null = localTimeZone(), target: SyncTarget | null = w.sync?.targets[0] ?? null): SyncRequest {
+    // Non-billable admin never leaves this computer: neither the entry nor the sittings it was kept from.
+    const admin = new Set(w.entries.filter((e) => e.admin).flatMap((e) => [e.activityID, ...(e.activityIDs ?? [])]));
     return {
         app_version: appVersion,
         ...(w.feed ? { import_workspace_id: w.feed.workspaceID } : {}),
         time_zone: timeZone,
-        activities: w.activities.filter((a) => !a.origin && !isPersonal(a.matter)).map((a) => ({ id: a.id, app: a.app, bundle_id: a.ownerID, title: a.title, document_name: a.document?.name ?? null, document_path: a.document?.path ?? null, excerpt: a.document?.excerpt ?? null, started_at: a.startedAt, ended_at: a.endedAt, seconds: Math.round(seconds(a)), ended_by: a.endedBy, disposition: a.disposition })),
+        activities: w.activities.filter((a) => !a.origin && !isPersonal(a.matter) && !admin.has(a.id)).map((a) => ({ id: a.id, app: a.app, bundle_id: a.ownerID, title: a.title, document_name: a.document?.name ?? null, document_path: a.document?.path ?? null, excerpt: a.document?.excerpt ?? null, started_at: a.startedAt, ended_at: a.endedAt, seconds: Math.round(seconds(a)), ended_by: a.endedBy, disposition: a.disposition })),
         // Only settled entries: a suggestion not yet confirmed, an entry a client sent back and not yet fixed, or a
         // dismissed one is not time to bill. One sent earlier stays as it was there until it is settled again.
         entries: w.entries.filter(syncableEntry).map((e) => {

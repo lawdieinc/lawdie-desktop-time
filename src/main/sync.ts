@@ -10,7 +10,7 @@ import { dirname, join } from "node:path";
 import { safeStorage } from "electron";
 import { KiwiClient, KiwiFailure, PRODUCTS, destinationLabel, productsFor, type Destination, type Product } from "@shared/kiwi";
 import { carriedDeletions, markSynced, syncRequest, type SyncRequest, type SyncTarget } from "@shared/model";
-import { SYNC_REQUESTS_PER_RUN, halves, readLedger, recordSent, refuse, syncPlan, type SyncLedger } from "@shared/syncPlan";
+import { SYNC_REQUESTS_PER_RUN, halves, itemCount, readLedger, recordSent, refuse, refusedLine, syncPlan, within, type SyncLedger } from "@shared/syncPlan";
 import type { Store } from "./store";
 
 export const SYNC_EVERY_MS = 60_000;
@@ -68,6 +68,9 @@ export class SentFile {
 /** A request the destination could not take, where a smaller one may go through or show which item is at fault: too slow, too large, a conflict or a server error. */
 const divisible = (err: unknown): boolean => err instanceof KiwiFailure && (err.code === "too_large" || (err.code === "transport" && /timeout|aborted/i.test(err.message)) || (err.code === "http" && [409, 422, 500, 502, 504].includes(err.status ?? 0)));
 
+/** Of those, the ones that say the request was too much rather than that something in it was wrong: only these lower the size tried next. */
+const tooMuch = (err: unknown): boolean => err instanceof KiwiFailure && (err.code === "too_large" || err.code === "transport" || [502, 504].includes(err.status ?? 0));
+
 /** How long one sync may go on making requests. */
 const SYNC_RUN_MS = 50_000;
 
@@ -75,6 +78,8 @@ const client = (product: Product, serverURL: string, token: string): KiwiClient 
 
 export class Sync {
     private timer: NodeJS.Timeout | null = null;
+    /** The largest request each destination has not failed on, for the run: a size that timed out is not tried every minute. */
+    private readonly largest = new Map<Product, number>();
 
     constructor(private readonly store: Store, private readonly tokens: TokenFile, private readonly deviceLabel: string, private readonly sent: SentFile = new SentFile(join(dirname(tokens.path), "sync-sent.json"))) {}
 
@@ -147,16 +152,18 @@ export class Sync {
             for (const target of state.targets) {
                 const ledger = this.sent.of(target);
                 const acknowledged: string[] = [];
-                const refused: string[] = [];
-                let why = "";
                 try {
                     const c = client(target.product, target.serverURL, token);
                     const now = Date.now();
                     const queue: SyncRequest[] = syncPlan(syncRequest(this.store.workspace, this.store.appVersion, undefined, target), ledger, now);
                     let requests = 0, landed = 0;
+                    let last: unknown = null;
+                    let slow = false;
                     // The rest goes at the next sync, a minute later: a run is short, so the window never sits "syncing".
                     while (queue.length && requests < SYNC_REQUESTS_PER_RUN && Date.now() - now < SYNC_RUN_MS) {
-                        const body = queue.shift()!;
+                        const fits = within(queue.shift()!, this.largest.get(target.product) ?? Infinity);
+                        const body = fits[0];
+                        queue.unshift(...fits.slice(1));
                         requests += 1;
                         try {
                             await c.sync(body);
@@ -165,23 +172,30 @@ export class Sync {
                             landed += 1;
                         } catch (err) {
                             if (!divisible(err)) throw err;
+                            last = err;
                             const two = halves(body);
-                            if (two) { queue.unshift(...two); continue; }
+                            if (two) { if (tooMuch(err)) { slow = true; this.largest.set(target.product, Math.ceil(itemCount(body) / 2)); } queue.unshift(...two); continue; }
                             // One item alone failed. That is the item's fault only if the destination is answering at all:
                             // when nothing has landed this run and it does not even say hello, it is down, and nothing is set aside.
                             if (!landed) { try { await c.hello(); landed += 1; } catch { throw err; } }
-                            const name = refuse(ledger, body, err instanceof Error ? err.message : String(err), now);
                             // Not one item: only deletions, or nothing at all. Nothing to set aside, so the sync has failed.
-                            if (!name) throw err;
-                            refused.push(name);
-                            why = err instanceof Error ? err.message : String(err);
+                            if (!refuse(ledger, body, err instanceof Error ? err.message : String(err), now)) throw err;
                         }
                     }
+                    // Nothing went through and there is more to send: that is a failed sync, whatever was halved.
+                    if (queue.length && !landed && last) throw last;
+                    // A run with nothing too much for the destination tries twice the size next time, so one bad hour is not kept for good.
+                    const size = this.largest.get(target.product);
+                    if (size && !slow && landed) { if (size * 2 >= 200) this.largest.delete(target.product); else this.largest.set(target.product, size * 2); }
                     const at = Date.now();
+                    const drained = !queue.length;
                     this.store.change((w) => {
-                        markSynced(w, at, acknowledged, target.product);
                         const t = w.sync?.targets.find((x) => x.product === target.product);
-                        if (t && refused.length) t.lastError = `Everything synced except ${refused[0]}${refused.length > 1 ? ` and ${refused.length - 1} more` : ""}. ${why} It is tried again in a few hours, or as soon as you change it.`;
+                        if (!t) return;
+                        // "Synced" is said only once everything has gone; a run that stopped at its limit goes on in a minute.
+                        if (drained) markSynced(w, at, acknowledged, target.product);
+                        else t.deletedEntryIDs = t.deletedEntryIDs.filter((id) => !acknowledged.includes(id));
+                        t.lastError = refusedLine(ledger);
                     });
                 } catch (err) {
                     const message = err instanceof Error ? err.message : String(err);

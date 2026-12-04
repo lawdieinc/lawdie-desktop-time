@@ -807,3 +807,13 @@ days**. `keptMatch()` offers only an entry of the row's own local day (the 24-ho
 back over midnight), `mergeIntoEntry()` refuses another day's entry, and a row merged across days by an older version is
 listed one row per day (`inboxOf`, `stretchesOf`). Left as it was: one unbroken sitting that runs past midnight is one entry
 on the day it started. Tested in `model.test.ts`.
+Same day, a Codex review of the day's commits (two read-only workers) found six bugs, all fixed and tested. Sync: a slow
+server made each run try 50, then 25, run out of time and start again at 50 for ever (`Sync.largest` now keeps the size
+that was too much for the run of the app, doubling back after a clean run; only a timeout, 413, 502 or 504 lowers it, not a
+500 from one bad item); "synced" was said with requests still queued or nothing landed (`lastSyncedAt` only when the queue
+is drained; a run where nothing landed is a failure); a set-aside item's warning was cleared by the next quiet sync
+(`refusedLine()` stands until the item is taken or gone); an entry sent while its sitting was refused was never sent again
+when the sitting landed, so Kiwi never filed it on the sitting's matter (an entry's fingerprint says whether its sitting
+has landed). Non-billable admin: Add to entry could reopen an admin entry as billable matter time (`keptMatch` never offers
+one, `mergeIntoEntry` and `foldInto` refuse one), and the sittings an admin entry was kept from still synced (`syncRequest`
+leaves them out). "Most used" counted a waiting sitting's span rather than its time.

@@ -32,7 +32,7 @@ export function matterUse(w: Workspace): Map<string, MatterUse> {
     const names = new Map(w.projects.map((p) => [p.id, p.name]));
     for (const p of w.projects) add(p.name, p.createdAt ? Date.parse(p.createdAt) : 0, 0);
     for (const e of w.entries) if (e.projectID && e.status !== "dismissed") add(names.get(e.projectID), Date.parse(e.endedAt), e.sittings?.length ? e.sittings.reduce((n, s) => n + span(s), 0) : span(e));
-    for (const a of w.activities) if (a.disposition === "pending") add(a.matter, Date.parse(a.endedAt), span(a));
+    for (const a of w.activities) if (a.disposition === "pending") add(a.matter, Date.parse(a.endedAt), a.sittings?.length ? a.sittings.reduce((n, i) => n + span(i), 0) : span(a));
     return use;
 }
 

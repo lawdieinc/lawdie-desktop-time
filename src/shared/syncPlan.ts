@@ -20,7 +20,7 @@ const REFRESH_DAYS = 7;
 const DAY_MS = 86_400_000;
 
 /** What one destination has taken, by item ("a:<id>" a sitting, "e:<id>" an entry) → its fingerprint; and what it refused. */
-export type SyncLedger = { sent: Record<string, string>; refused: Record<string, { fp: string; at: number; why: string }> };
+export type SyncLedger = { sent: Record<string, string>; refused: Record<string, { fp: string; at: number; why: string; name?: string }> };
 export const emptyLedger = (): SyncLedger => ({ sent: {}, refused: {} });
 
 type Item = SyncRequest["activities"][number] | SyncRequest["entries"][number];
@@ -33,10 +33,15 @@ function hash(text: string): string {
     return (h >>> 0).toString(16);
 }
 
-/** An item's fingerprint; one from the last week also carries the day, so it is sent again once a day. */
-export function fingerprint(item: Item, now: number): string {
+/**
+ * An item's fingerprint; one from the last week also carries the day, so it is sent again once a day. An entry's says
+ * whether the destination has its sitting: the server files an entry on the matter its sitting matched, so an entry
+ * that went before its sitting could (the sitting was refused, then taken) is sent again once the sitting has landed.
+ */
+export function fingerprint(item: Item, now: number, ledger?: SyncLedger): string {
     const recent = now - Date.parse(item.ended_at) < REFRESH_DAYS * DAY_MS;
-    return hash(JSON.stringify(item)) + (recent ? `:${Math.floor(now / DAY_MS)}` : "");
+    const sitting = "activity_id" in item ? item.activity_id : null;
+    return hash(JSON.stringify(item)) + (recent ? `:${Math.floor(now / DAY_MS)}` : "") + (sitting && ledger && !ledger.sent[`a:${sitting}`] ? ":alone" : "");
 }
 
 /** The ledger as read from disk, or an empty one for anything else. */
@@ -45,7 +50,7 @@ export function readLedger(raw: unknown): SyncLedger {
     const strings = (o: unknown): o is Record<string, string> => !!o && typeof o === "object" && Object.values(o).every((v) => typeof v === "string");
     if (!r || !strings(r.sent) || !r.refused || typeof r.refused !== "object") return emptyLedger();
     const refused: SyncLedger["refused"] = {};
-    for (const [k, v] of Object.entries(r.refused)) if (v && typeof v.fp === "string" && Number.isFinite(v.at)) refused[k] = { fp: v.fp, at: v.at, why: String(v.why ?? "") };
+    for (const [k, v] of Object.entries(r.refused)) if (v && typeof v.fp === "string" && Number.isFinite(v.at)) refused[k] = { fp: v.fp, at: v.at, why: String(v.why ?? ""), ...(typeof v.name === "string" ? { name: v.name } : {}) };
     return { sent: { ...r.sent }, refused };
 }
 
@@ -60,7 +65,7 @@ export function syncPlan(request: SyncRequest, ledger: SyncLedger, now: number):
     for (const k of Object.keys(ledger.sent)) if (!live.has(k)) delete ledger.sent[k];
     for (const k of Object.keys(ledger.refused)) if (!live.has(k)) delete ledger.refused[k];
     const due = (kind: "a" | "e") => (item: Item): boolean => {
-        const k = keyOf(kind, item), fp = fingerprint(item, now);
+        const k = keyOf(kind, item), fp = fingerprint(item, now, ledger);
         if (ledger.sent[k] === fp) return false;
         const no = ledger.refused[k];
         return !no || no.fp !== fp || now - no.at >= REFUSED_RETRY_MS;
@@ -81,7 +86,7 @@ export function syncPlan(request: SyncRequest, ledger: SyncLedger, now: number):
 export function recordSent(ledger: SyncLedger, body: SyncRequest, now: number): void {
     for (const [kind, list] of [["a", body.activities], ["e", body.entries]] as const) for (const item of list) {
         const k = keyOf(kind, item);
-        ledger.sent[k] = fingerprint(item, now);
+        ledger.sent[k] = fingerprint(item, now, ledger);
         delete ledger.refused[k];
     }
 }
@@ -104,8 +109,23 @@ export function refuse(ledger: SyncLedger, body: SyncRequest, why: string, now: 
     if (itemCount(body) !== 1) return null;
     const entry = body.entries[0], activity = body.activities[0];
     const item = entry ?? activity;
-    ledger.refused[keyOf(entry ? "e" : "a", item)] = { fp: fingerprint(item, now), at: now, why };
     const day = new Date(item.started_at).toLocaleDateString(undefined, { month: "short", day: "numeric" });
-    const name = entry ? entry.description : activity.document_name ?? activity.title ?? activity.app;
-    return `${entry ? "the entry" : "the activity"} “${name.length > 60 ? `${name.slice(0, 59)}…` : name}” of ${day}`;
+    const text = entry ? entry.description : activity.document_name ?? activity.title ?? activity.app;
+    const name = `${entry ? "the entry" : "the activity"} “${text.length > 60 ? `${text.slice(0, 59)}…` : text}” of ${day}`;
+    ledger.refused[keyOf(entry ? "e" : "a", item)] = { fp: fingerprint(item, now, ledger), at: now, why, name };
+    return name;
+}
+
+/** What is set aside now, for the destination's status: null when nothing is. It stands until the item is taken or gone. */
+export function refusedLine(ledger: SyncLedger): string | null {
+    const all = Object.values(ledger.refused).sort((a, b) => b.at - a.at);
+    if (!all.length) return null;
+    return `Everything synced except ${all[0].name ?? "one item"}${all.length > 1 ? ` and ${all.length - 1} more` : ""}. ${all[0].why} It is tried again in a few hours, or as soon as you change it.`;
+}
+
+/** A request cut to at most `max` items each (a size the destination could not take is not tried again this run). */
+export function within(body: SyncRequest, max: number): SyncRequest[] {
+    if (itemCount(body) <= Math.max(1, max)) return [body];
+    const two = halves(body);
+    return two ? two.flatMap((b) => within(b, max)) : [body];
 }

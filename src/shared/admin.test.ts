@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ADMIN, addProject, deleteEntry, editEntry, emptyWorkspace, keepStretch, renameMatterNamed, setMatter, syncRequest, validate, type Activity, type Workspace } from "./model";
+import { ADMIN, addProject, foldInto, keptMatch, mergeIntoEntry, deleteEntry, editEntry, emptyWorkspace, keepStretch, renameMatterNamed, setMatter, syncRequest, validate, type Activity, type Workspace } from "./model";
 import { applyMatters } from "./matters";
 import { keepAdmin } from "./keep";
 import { entriesCsv } from "./export";
@@ -85,5 +85,24 @@ describe("non-billable admin", () => {
         w.activities.push(act("o", 90, 100));
         expect(() => keepAdmin(w, ["o"], NOW)).toThrow("overlaps");
         expect(w.activities.find((a) => a.id === "o")?.disposition).toBe("pending");
+    });
+
+    // Found in review: "Add to entry" on an admin entry reopened it as time on its old matter, billable; and the sitting still synced.
+    it("is never offered or taken as an entry to add to, and its sittings do not sync", () => {
+        const w = emptyWorkspace();
+        w.sync = { targets: [{ product: "kiwi", serverURL: "https://kiwi.test", deviceID: "d", deviceName: "Mac", accountEmail: null, lastSyncedAt: null, lastError: null, deletedEntryIDs: [] }], autoSync: true };
+        addProject(w, { name: "Case", hourlyRate: 400 }, NOW);
+        w.activities.push(act("a", 0, 30, { matter: "Case" }));
+        const { entry } = keepAdmin(w, ["a"], NOW);
+        w.activities.push(act("b", 60, 90));
+        expect(keptMatch(w, ["b"])).toBeNull();
+        expect(() => mergeIntoEntry(w, ["b"], entry.id)).toThrow(/non-billable admin/);
+        expect(() => foldInto(w, entry.id, ["b"], {}, NOW)).toThrow(/non-billable admin/);
+        expect(w.entries).toHaveLength(1);
+        expect(w.entries[0]).toMatchObject({ admin: true, billable: false });
+        const out = syncRequest(w, "test");
+        expect(out.entries).toEqual([]);
+        expect(out.activities.map((x) => x.id)).toEqual(["b"]);
+        validate(w);
     });
 });

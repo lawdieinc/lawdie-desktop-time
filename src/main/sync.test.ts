@@ -142,6 +142,45 @@ describe("Sync.syncNow", () => {
         expect(bodies.flatMap((b) => b.activities).length).toBe(10);
     });
 
+    // Found in review: each run tried 50, then 25, ran out of time and began again at 50, for ever, and said "synced".
+    it("remembers within a run of the app what size a slow server took, and never says synced while nothing went", async () => {
+        build(60);
+        const real = Date.now;
+        let skew = 0;
+        vi.spyOn(Date, "now").mockImplementation(() => real() + skew);
+        answer = (b) => { if (b.entries.length > 20) { skew += 30_000; return "timeout"; } return 200; };
+        const s = sync();
+        await s.syncNow(); // the sittings land; 50 entries and then 25 time out, and the run is over
+        expect(w.sync!.targets[0].lastSyncedAt).toBeNull();
+        await s.syncNow();
+        await s.syncNow();
+        await s.syncNow();
+        vi.mocked(Date.now).mockRestore();
+        const landed = bodies.filter((b) => b.entries.length && b.entries.length <= 20).flatMap((b) => b.entries.map((e) => e.id));
+        expect(new Set(landed).size).toBe(60);
+        expect(w.sync!.targets[0].lastSyncedAt).not.toBeNull();
+    });
+
+    it("keeps saying what is set aside until it goes, and sends an entry again once its sitting has landed", async () => {
+        build(3);
+        const bad = w.activities[1].id;
+        answer = (b) => (b.activities.some((a) => a.id === bad) ? 500 : 200);
+        const s = sync();
+        await s.syncNow();
+        expect(w.sync!.targets[0].lastError).toMatch(/Everything synced except the activity “Doc 1”/);
+        await s.syncNow();
+        expect(w.sync!.targets[0].lastError).toMatch(/Everything synced except the activity “Doc 1”/); // not cleared by the next, quiet sync
+        answer = () => 200;
+        w.activities[1].title = "Doc 1, renamed"; // changed, so it is offered again at once
+        bodies = [];
+        await s.syncNow();
+        expect(bodies.flatMap((b) => b.activities.map((a) => a.id))).toEqual([bad]);
+        expect(w.sync!.targets[0].lastError).toBeNull();
+        bodies = [];
+        await s.syncNow();
+        expect(bodies.flatMap((b) => b.entries.map((e) => e.description))).toEqual(["Entry 1"]); // so the server can file it on the sitting's matter
+    });
+
     it("stops at once on a token the server does not accept, or when the computer is offline", async () => {
         build(60);
         answer = () => 401;
