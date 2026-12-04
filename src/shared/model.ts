@@ -990,7 +990,7 @@ export const isPersonal = (matter: string | null | undefined): boolean => !!matt
 export const ADMIN = "Non-billable admin";
 export const isAdmin = (matter: string | null | undefined): boolean => !!matter && matter.trim().toLowerCase() === ADMIN.toLowerCase();
 const ADMIN_NOT_A_MATTER = "Non-billable admin is not a matter. Keep time as admin with a row's Non-billable admin button.";
-const PERSONAL_NOT_A_MATTER = "Personal is not a matter. Mark time personal from a row's Matter menu.";
+const PERSONAL_NOT_A_MATTER = "Personal is not a matter. Dismiss time that is not work, or keep internal time with a row's Non-billable admin button.";
 
 /** The project a matter name stands for: an open one of that name (any case), else a new one. */
 export function projectNamed(w: Workspace, name: string): Project {
@@ -1154,9 +1154,7 @@ export function renameMatterNamed(w: Workspace, from: string, to: string): strin
     if (isPersonal(from)) throw new WorkspaceError("Personal is not renamed. Use “Not personal” on an item instead.");
     if (isAdmin(name)) throw new WorkspaceError(ADMIN_NOT_A_MATTER);
     const key = from.trim().toLowerCase();
-    // Typing "Personal" as a row's matter is the Personal button: its time waiting for review becomes personal.
-    // The matter itself, and anything kept on it, stays.
-    if (isPersonal(name)) { setMatter(w, w.activities.filter((a) => a.disposition === "pending" && a.matter?.trim().toLowerCase() === key).map((a) => a.id), PERSONAL); return PERSONAL; }
+    if (isPersonal(name)) throw new WorkspaceError(PERSONAL_NOT_A_MATTER);
     const p = w.projects.find((x) => !x.archived && x.name.trim().toLowerCase() === key);
     const into = key === name.toLowerCase() ? null : existingMatter(w, name);
     if (into) {
@@ -1301,7 +1299,9 @@ export function keepSeparate(w: Workspace, activityIDs: readonly string[], entry
 export function setMatter(w: Workspace, ids: string[], matter: string | null): void {
     const given = matter?.trim().slice(0, MATTER_MAX) || null;
     if (isAdmin(given)) throw new WorkspaceError(ADMIN_NOT_A_MATTER);
-    const name = isPersonal(given) ? PERSONAL : given;
+    // Nothing is marked personal any more (2026-12-04): time marked before stays as it is until it is reviewed or goes.
+    if (isPersonal(given)) throw new WorkspaceError(PERSONAL_NOT_A_MATTER);
+    const name = given;
     for (const a of w.activities) if (ids.includes(a.id) && a.disposition === "pending") { a.matter = name; a.matterBy = "person"; delete a.kiwiProjectID; delete a.projectID; }
 }
 

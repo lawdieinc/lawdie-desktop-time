@@ -216,7 +216,9 @@ describe("keeping imported time", () => {
         setMatter(w, ids, "Same name");
         for (const a of w.activities) a.kiwiProjectID = a.originRef === "seg-1" ? ACME.id : BOLT.id;
         expect(() => keepStretch(w, ids, { description: "x", projectID: null, matter: "Same name", billable: true }, NOW)).toThrow(/different Kiwi matters/);
-        setMatter(w, [ids[0]], PERSONAL);
+        // Nothing is marked personal any more; a person's other choice still drops the Kiwi link.
+        expect(() => setMatter(w, [ids[0]], PERSONAL)).toThrow(/not a matter/);
+        setMatter(w, [ids[0]], "Something else");
         expect(() => keepStretch(w, [ids[0]], { description: "x", projectID: null, matter: PERSONAL, billable: false }, NOW)).toThrow(/not kept/);
         expect(w.activities[0].kiwiProjectID).toBeUndefined(); // a person's choice drops the Kiwi link
     });

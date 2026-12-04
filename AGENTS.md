@@ -782,3 +782,9 @@ the firm that the firm is billed for is an ordinary matter. Schema stays 3 (`adm
 it proposes Personal (internal chats, routine admin). `applyMatters()` drops the name if a model ever answers with it. Doing
 it means offering the name in Kiwi's prompt (`kiwi/backend/src/lib/desktopMatters.ts`) and deciding what a suggested admin row
 looks like before a person confirms it. Seen through the harness. No What's new entry yet: add one with the release.
+Same day, the user again ("I said to REPLACE Personal so REMOVE it"): Personal is gone as something a person or the model can
+choose. No button, no Matter menu item; `setMatter` and `renameMatterNamed` refuse the name, and `applyMatters` leaves time a
+model calls "Personal" on no matter (Kiwi's prompt still offers it: `kiwi/backend/src/lib/desktopMatters.ts`, not changed
+from here). Time not for a client is dismissed, or kept as non-billable admin. Only what was already marked personal is left
+as it was: it still lists apart with "Not personal", is still never kept or synced (`isPersonal` stays for that), and goes
+when it is reviewed or expires, so nothing a person called private starts syncing because of an update.

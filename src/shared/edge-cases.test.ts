@@ -158,11 +158,11 @@ describe("screenshots kept with an entry", () => {
 
 describe("renaming a matter", () => {
     const row = (id: string, matterBy: "ai" | "person"): Activity => ({ id, app: "Word", ownerID: "com.microsoft.Word", title: null, startedAt: iso(0), endedAt: iso(600), endedBy: "switched", disposition: "pending", matter: "Acme", matterBy });
-    it("to Personal marks its waiting time personal, as the button does, and leaves the matter and kept time", () => {
+    it("to Personal is refused: nothing is marked personal any more (2026-12-04)", () => {
         const w = emptyWorkspace(); const p = projectNamed(w, "Acme");
         w.activities.push(row("a", "ai"), { ...row("k", "person"), disposition: "kept" });
-        expect(renameMatterNamed(w, "Acme", "personal")).toBe(PERSONAL);
-        expect(w.activities.map((a) => [a.id, a.matter, a.matterBy])).toEqual([["a", PERSONAL, "person"], ["k", "Acme", "person"]]);
+        expect(() => renameMatterNamed(w, "Acme", "personal")).toThrow(WorkspaceError);
+        expect(w.activities.map((a) => [a.id, a.matter, a.matterBy])).toEqual([["a", "Acme", "ai"], ["k", "Acme", "person"]]);
         expect(p.name).toBe("Acme");
         expect(() => updateProject(w, p.id, { name: "Personal" })).toThrow(WorkspaceError);
         validate(w);

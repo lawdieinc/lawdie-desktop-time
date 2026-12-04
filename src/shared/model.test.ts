@@ -171,8 +171,8 @@ describe("describing a row before keeping it", () => {
         w.projects.push({ id: "p1", name: "Whitfield v. Acme", client: "", color: "gold", hourlyRate: 0, archived: false });
         renameMatterNamed(w, "whitfield v. acme", "Whitfield v. Acme Corp");
         expect([w.projects[0].name, a.matter]).toEqual(["Whitfield v. Acme Corp", "Whitfield v. Acme Corp"]);
-        expect(renameMatterNamed(w, "Whitfield v. Acme Corp", "personal")).toBe(PERSONAL); // the Personal button, typed
-        expect([w.projects[0].name, a.matter]).toEqual(["Whitfield v. Acme Corp", PERSONAL]);
+        expect(() => renameMatterNamed(w, "Whitfield v. Acme Corp", "personal")).toThrow(/not a matter/); // nothing is marked personal any more
+        expect([w.projects[0].name, a.matter]).toEqual(["Whitfield v. Acme Corp", "Whitfield v. Acme Corp"]);
     });
     it("renaming to a name that is already a matter merges into it, in review or kept", () => {
         const w = emptyWorkspace();
@@ -606,7 +606,11 @@ describe("matters", () => {
     it("reviews personal time apart: never a matter row, never kept, never synced, and sent back by a person", () => {
         const w = friday();
         applyMatters(w, matterRequest(w)!.ids, { assignments: [{ activity_id: "o1", matter: "Princess Pillow" }, { activity_id: "w1", matter: "Princess Pillow" }, { activity_id: "x1", matter: "personal" }] });
-        expect(w.activities.find((a) => a.id === "x1")!.matter).toBe(PERSONAL); // one spelling, whatever the model wrote
+        // Since 2026-12-04 nothing is marked personal: a model that still answers it leaves the time on no matter.
+        expect(w.activities.find((a) => a.id === "x1")!.matter).toBeNull();
+        expect(() => setMatter(w, ["p1"], " PERSONAL ")).toThrow(/not a matter/);
+        // Time marked personal before then stays apart until it is reviewed or goes.
+        w.activities.find((a) => a.id === "x1")!.matter = PERSONAL;
         const inbox = inboxOf(w.activities);
         expect(inbox.personal.flatMap((g) => g.activityIDs)).toEqual(["x1"]);
         expect([...inbox.groups, ...inbox.personal].filter((g) => g.matter === PERSONAL)).toHaveLength(1);
@@ -614,11 +618,9 @@ describe("matters", () => {
         expect(toReview(w.activities)).toBe(inbox.groups.length + inbox.stretches.length);
         expect(() => keepStretch(w, ["x1"], { description: "Pool", projectID: null, matter: "Personal", billable: false }, at(2000))).toThrow(/not kept/);
         expect(syncRequest(w, "test").activities.map((a) => a.id)).not.toContain("x1");
-        // A person can call anything personal, and take it back.
-        setMatter(w, ["p1"], " PERSONAL ");
-        expect(w.activities.find((a) => a.id === "p1")).toMatchObject({ matter: PERSONAL, matterBy: "person" });
+        // "Not personal" sends it back to review.
         setMatter(w, ["x1"], null);
-        expect(inboxOf(w.activities).personal.flatMap((g) => g.activityIDs)).toEqual(["p1"]);
+        expect(inboxOf(w.activities).personal).toEqual([]);
         expect(syncRequest(w, "test").activities.map((a) => a.id)).toContain("x1");
     });
 

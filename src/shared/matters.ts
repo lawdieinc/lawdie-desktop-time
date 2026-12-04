@@ -98,7 +98,8 @@ export function applyMatters(w: Workspace, askedIDs: string[], answer: unknown):
         if (!asked.has(a.id) || a.matterBy === "person" || a.kiwiProjectID || a.disposition !== "pending") continue;
         const name = given.get(a.id) ?? null;
         // Non-billable admin is the person's call, by its button: the model never puts time there (not offered yet, 2026-12-04).
-        a.matter = name && !isAdmin(name) ? (isPersonal(name) ? PERSONAL : canonical.get(name.toLowerCase()) ?? name) : null;
+        // Nor personal, any more: a model that still answers "Personal" leaves the time on no matter, to be dismissed or kept.
+        a.matter = name && !isAdmin(name) && !isPersonal(name) ? canonical.get(name.toLowerCase()) ?? name : null;
         a.matterBy = "ai";
         // The name of a Kiwi matter carries its id, so the row joins imported time on that
         // matter and a keep links the project (the prompt offers Kiwi's matters first).

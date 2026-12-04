@@ -1067,23 +1067,21 @@ function MatterLabel({ name }: { name: string | null | undefined }): ReactNode {
 
 /**
  * Puts activity on a matter, or off any, and says what happened in a toast. A name that is already a
- * matter's joins that matter, spelt its way; "Personal" is the Personal button. The person's choice
+ * matter's joins that matter, spelt its way. The person's choice
  * (`setMatter`, `matterBy: "person"`) is never suggested over. Shared by the Matter menu and the pencil
  * on a row with no matter.
  */
 function useMoveToMatter(w: Workspace, ids: string[], current: string | null, what: string, onMoved?: (ids: string[]) => void): (matter: string | null) => void {
     const notify = useNotify();
     return (matter: string | null): void => {
-        const personal = !!matter && isPersonal(matter);
-        const known = matter && !personal ? existingMatter(w, matter) : null;
-        const target = personal ? PERSONAL : known ?? (matter?.trim() || null);
+        const known = matter ? existingMatter(w, matter) : null;
+        const target = known ?? (matter?.trim() || null);
         void window.lawdie.setMatter(ids, target).then((ok) => {
             if (!ok) return;
             if (!target) notify(`${what} is back in review on its own.`);
-            else if (personal) notify(`${what} is now personal. “Not personal” on an item brings it back.`);
             else if (known) notify(`${what} added to “${known}”${current ? `, from “${current}”` : ""}.`);
             else notify(`${what} put on a new matter, “${target}”. It is made when you keep the time.`);
-            if (target && !personal) onMoved?.(ids);
+            if (target) onMoved?.(ids);
         });
     };
 }
@@ -1099,9 +1097,7 @@ function MatterMenu({ w, ids, current, what, label = "Matter", className, onMove
     return (
         <Menu label={label} className={className} tip={current ? "Move this time to another matter, or off any matter." : "Put this time on one of your matters."}>
             <MatterSearch w={w} names={names} onPick={move} />
-            <span className="menu-sep" aria-hidden="true" />
-            {current && <button type="button" role="menuitem" title="Take this time off the matter; it goes back to review on its own." onClick={() => move(null)}>No matter</button>}
-            {!isPersonal(current) && <button type="button" role="menuitem" title="Not work: kept out of billing and never synced." onClick={() => move(PERSONAL)}>Personal</button>}
+            {current && <><span className="menu-sep" aria-hidden="true" /><button type="button" role="menuitem" title="Take this time off the matter; it goes back to review on its own." onClick={() => move(null)}>No matter</button></>}
         </Menu>
     );
 }
@@ -1157,7 +1153,7 @@ function NewMatterSheet({ onClose, onMade }: { onClose: () => void; onMade: (id:
         const hourlyRate = rate.trim() ? Number(rate) : 0;
         if (!Number.isFinite(hourlyRate) || hourlyRate < 0) { setProblem("Enter the rate as a number, or leave it empty."); return; }
         const id = await window.lawdie.addProject({ name, client, hourlyRate, matterNumber: number });
-        if (!id) { setProblem(isPersonal(name) ? "Personal is not a matter. Mark time personal from a row's Matter menu." : `That could not be added. There may already be a matter called “${name.trim()}”.`); return; }
+        if (!id) { setProblem(isPersonal(name) ? "Personal is not a matter. Dismiss time that is not work, or keep internal time as non-billable admin." : `That could not be added. There may already be a matter called “${name.trim()}”.`); return; }
         notify(`Matter “${name.trim()}” added. It is in the Matter menu on every row to review.`);
         onMade(id);
     };
@@ -1198,7 +1194,6 @@ function MatterRow({ w, row, onMoved, group: g, match, merged, ticked, onTick, a
                     <MatterLine row={row}>
                         <Editable initial={g.matter} title="Rename this matter, everywhere it appears; another matter's name merges the two" onSave={(name) => {
                             if (!name) return;
-                            if (isPersonal(name)) { void window.lawdie.renameMatter(g.matter, name).then((ok) => { if (ok) notify(`The time on “${g.matter}” waiting for review is now personal. “Not personal” on an item brings it back.`); }); return; }
                             // Renaming into another matter says nothing; Approve says what it merged (2026-11-21).
                             void window.lawdie.renameMatter(g.matter, name);
                         }}>
@@ -1434,7 +1429,7 @@ function KeepSheet({ w, stretch, matter: suggested, initialDescription, projects
         if (hoursSet !== opening.hoursSet) ok = (await window.lawdie.setRowHours(ids, hoursSet)) && ok;
         if (timesHere) ok = (await window.lawdie.editActivityTime(sittings[0].id, new Date(start).toISOString(), new Date(end).toISOString())) && ok;
         if (matterChanged) {
-            const target = !named ? null : isPersonal(named) ? PERSONAL : existingMatter(w, named) ?? named;
+            const target = !named ? null : existingMatter(w, named) ?? named;
             ok = (await window.lawdie.setMatter(ids, target)) && ok;
         }
         if (!ok) { setProblem("Some of that could not be saved. Check the times, then try again."); return; }
