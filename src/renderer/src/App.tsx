@@ -5,6 +5,7 @@ import type { SittingSummary } from "@shared/model";
 import { importedRemaining } from "@shared/feed";
 import { IDLE_FLAG_SECONDS, MATTER_MAX, NOISE_SECONDS, existingMatter, isPersonal, descriptionOf, keptMatch, sameDayEntry, endedText, idleSeconds, PERSONAL, SCREEN_TEXT_MAX, TEXT_SIZES, screenshotTime, STRETCH_GAP_MS, intervals, seconds as entrySeconds, secondsWithin, type Activity, type DraftSource, type Interval, type PrivateStretch, type ClientRulebook, type KeepInput, type Project, type Stretch, type TimeEntry, type Workspace } from "@shared/model";
 import { captureHint, describeItem, inboxOf, knownMatters, matterStretch, sittingLine, toReview, type MatterGroup } from "@shared/matters";
+import { MATTER_ORDERS, matterOrderOf, matterUse, orderMatters, type MatterOrder } from "@shared/matterOrder";
 import { DESTINATION_LABELS, PRODUCTS, destinationLabel, pairHint, productsFor, type Destination, type Product } from "@shared/kiwi";
 import { ago, clock, dayLabel, duration, spanLabel, timeBlock } from "@shared/format";
 import { viewNow } from "@shared/demo";
@@ -1076,7 +1077,7 @@ function MatterMenu({ w, ids, current, what, label = "Matter", className, onMove
     const names = knownMatters(w).filter((n) => n.toLowerCase() !== current?.toLowerCase() && n.toLowerCase() !== PERSONAL.toLowerCase());
     return (
         <Menu label={label} className={className} tip={current ? "Move this time to another matter, or off any matter." : "Put this time on one of your matters."}>
-            <MatterSearch names={names} onPick={move} />
+            <MatterSearch w={w} names={names} onPick={move} />
             {current && <><span className="menu-sep" aria-hidden="true" /><button type="button" role="menuitem" title="Take this time off the matter; it goes back to review on its own." onClick={() => move(null)}>No matter</button></>}
         </Menu>
     );
@@ -1085,24 +1086,76 @@ function MatterMenu({ w, ids, current, what, label = "Matter", className, onMove
 /**
  * The Matter menu's list: a search box over every matter to switch to (2026-11-22: "just show all the options to switch
  * to … replaced with a basic search"; New matter… left it, a new name is given with the row's pencil). Every word typed
- * must appear, case and accents ignored; Enter picks the first match.
+ * must appear, case and accents ignored; Enter picks the first match. No tooltips inside it: a bubble hangs under its
+ * control, so the search box's covered the first result and a result's covered the next one (2026-12-04).
  */
-function MatterSearch({ names, onPick }: { names: string[]; onPick: (name: string) => void }): ReactNode {
+function MatterSearch({ w, names, onPick }: { w: Workspace; names: string[]; onPick: (name: string) => void }): ReactNode {
     const [query, setQuery] = useState("");
     const words = fold(query).split(" ").filter(Boolean);
-    const shown = names.filter((n) => words.every((x) => fold(n).includes(x)));
+    // The order picked here or on the Matters page (one preference); worked out only while a menu is open.
+    const order = matterOrderOf(w.preferences);
+    const ordered = useMemo(() => orderMatters(names, (n) => n, matterUse(w), order), [w, names.join("\n"), order]); // eslint-disable-line react-hooks/exhaustive-deps
+    const shown = ordered.filter((n) => words.every((x) => fold(n).includes(x)));
     const list = useRef<HTMLSpanElement>(null);
     return (
         <>
-            {names.length > 0 && <input className="menu-search" type="search" autoFocus value={query} placeholder="Search matters" aria-label="Search matters" title="Type to find a matter. Enter picks the first one."
+            {names.length > 0 && <input className="menu-search" type="search" autoFocus value={query} placeholder="Search matters" aria-label="Search matters: type to find a matter, Enter picks the first one"
                 onClick={(e) => e.stopPropagation()} onChange={(e) => setQuery(e.target.value)}
                 onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); list.current?.querySelector("button")?.click(); } }} />}
+            {names.length > 1 && <MatterOrderPicker order={order} className="menu-order" />}
             <span className="menu-scroll" ref={list}>
-                {shown.map((n) => <button key={n} type="button" role="menuitem" title={`Move this time to ${n}.`} onClick={() => onPick(n)}>{n}</button>)}
+                {shown.map((n) => <button key={n} type="button" role="menuitem" onClick={() => onPick(n)}>{n}</button>)}
                 {!names.length ? <span className="menu-empty">No other matters yet. Name one with the pencil on the row.</span>
                     : !shown.length && <span className="menu-empty">No matter matches “{query.trim()}”.</span>}
             </span>
         </>
+    );
+}
+
+/** Most recent / A–Z / Most used: the order matters are listed in, here and wherever else they are listed. A click stays inside a menu. */
+function MatterOrderPicker({ order, className = "" }: { order: MatterOrder; className?: string }): ReactNode {
+    return (
+        <span className={"segmented " + className} role="group" aria-label="Order of matters" onClick={(e) => e.stopPropagation()}>
+            {(Object.keys(MATTER_ORDERS) as MatterOrder[]).map((k) => <button key={k} type="button" aria-pressed={order === k} className={order === k ? "active" : ""} aria-label={`${MATTER_ORDERS[k].label}: ${MATTER_ORDERS[k].tip}`} onClick={() => void window.lawdie.setPreference("matterOrder", k)}>{MATTER_ORDERS[k].label}</button>)}
+        </span>
+    );
+}
+
+/** Matters → New matter: a matter made before any time is kept on it. Its page opens next, for the bill-to and the rest. */
+function NewMatterSheet({ onClose, onMade }: { onClose: () => void; onMade: (id: string) => void }): ReactNode {
+    const notify = useNotify();
+    const [name, setName] = useState("");
+    const [client, setClient] = useState("");
+    const [rate, setRate] = useState("");
+    const [number, setNumber] = useState("");
+    const [problem, setProblem] = useState<string | null>(null);
+    const add = async (): Promise<void> => {
+        if (!name.trim()) return;
+        const hourlyRate = rate.trim() ? Number(rate) : 0;
+        if (!Number.isFinite(hourlyRate) || hourlyRate < 0) { setProblem("Enter the rate as a number, or leave it empty."); return; }
+        const id = await window.lawdie.addProject({ name, client, hourlyRate, matterNumber: number });
+        if (!id) { setProblem(isPersonal(name) ? "Personal is not a matter. Mark time personal with a row's Personal button." : `That could not be added. There may already be a matter called “${name.trim()}”.`); return; }
+        notify(`Matter “${name.trim()}” added. It is in the Matter menu on every row to review.`);
+        onMade(id);
+    };
+    return createPortal(
+        <div className="scrim" onClick={onClose}>
+            <form className="sheet" onClick={(e) => e.stopPropagation()} onSubmit={(e) => { e.preventDefault(); void add(); }}>
+                <div className="heading"><p className="eyebrow">Matters</p><h2 className="display">New matter</h2><p className="muted small">Only the name is needed. The rate applies to time kept on it from now on; everything here can be changed on the matter's page.</p></div>
+                <label className="field"><span className="eyebrow">Name</span><input autoFocus value={name} maxLength={MATTER_MAX} placeholder="Harmon v. Delta" onChange={(e) => { setName(e.target.value); setProblem(null); }} /></label>
+                <label className="field"><span className="eyebrow">Client</span><input value={client} maxLength={200} placeholder="Optional" onChange={(e) => setClient(e.target.value)} /></label>
+                <div className="row gap">
+                    <label className="field"><span className="eyebrow">Hourly rate</span><input type="number" min="0" step="1" value={rate} placeholder="0" onChange={(e) => setRate(e.target.value)} /></label>
+                    <label className="field"><span className="eyebrow">Matter number</span><input value={number} maxLength={60} placeholder="Optional" onChange={(e) => setNumber(e.target.value)} /></label>
+                </div>
+                {problem && <p className="danger small">{problem}</p>}
+                <div className="row between">
+                    <span />
+                    <span className="row gap"><button type="button" className="quiet" onClick={onClose}>Cancel</button><button type="submit" className="primary add-matter" disabled={!name.trim()}>Add matter</button></span>
+                </div>
+            </form>
+        </div>,
+        document.body,
     );
 }
 
@@ -1325,6 +1378,8 @@ function KeepSheet({ w, stretch, matter: suggested, initialDescription, projects
     const [leaveOutIdle, setLeaveOutIdle] = useState(opening.leaveOutIdle);
     // A cleared time box is "" (the browser's time input): `missingTime` says so, rather than show 0s.
     const { rc, missingTime, imported, span, idle, left, preview, previewSeconds, hours, plan, draft, sameDay, check, asDrafted, input, start, end, changed } = keepPreview(w, stretch, sittings, { matter, description, billable, startText, endText, leaveOutIdle, hoursSet, codes, rate }, single);
+    // The entry kept the same day on this matter that Approve merges this time into (keepOrMerge), if any.
+    const mergeInto = sample ? null : sameDayEntry(w, stretch.activityIDs, matter.trim() || null);
     const onFix = (fix: Fix): void => {
         if (fix.split) { setLines(plan); return; }
         if (fix.foldInto) setFoldTarget(fix.foldInto);
@@ -1376,11 +1431,12 @@ function KeepSheet({ w, stretch, matter: suggested, initialDescription, projects
             } else setProblem("Those entries could not be saved. They may overlap time you already kept.");
             return;
         }
-        if (!description.trim()) { setProblem("Add a description."); return; }
+        // Merging into a kept entry needs no description: left empty, the entry keeps its own.
+        if (!description.trim() && !foldTarget && !mergeInto) { setProblem("Add a description."); return; }
         if (!preview) { setProblem(span ? "All of this time was idle. Dismiss it instead." : "No captured time falls between those times."); return; }
         // Folded into the day's email entry: the sittings join that entry, which takes the summed hours.
         // Time on a matter that already has an entry kept that day merges into it (keepOrMerge in the main process); the toast says so.
-        const joins = foldTarget || sample ? null : sameDayEntry(w, stretch.activityIDs, input.matter ?? null);
+        const joins = foldTarget ? null : mergeInto;
         const ok = foldTarget ? await window.lawdie.keepLines([{ activityIDs: stretch.activityIDs, input, foldInto: foldTarget }]) : await keep(stretch.activityIDs, input);
         if (ok && joins) notify(`Merged into “${joins.description}”, already kept on ${input.matter ?? "this matter"} that day.`, 10000);
         if (ok && foldTarget) notify(`Merged into your kept entry “${w.entries.find((e) => e.id === foldTarget)?.description ?? "for the day"}”. Its hours now include this time.`, 10000);
@@ -1404,7 +1460,7 @@ function KeepSheet({ w, stretch, matter: suggested, initialDescription, projects
                     <>
                         <label className="field"><span className="eyebrow">Matter{suggested ? " · suggested" : ""}</span><input list="matter-names" value={matter} placeholder="Which matter is this? Leave empty for none." title="The matter this time is billed to." onChange={(e) => setMatter(e.target.value)} /></label>
                         <datalist id="matter-names">{projects.map((p) => <option key={p} value={p} />)}</datalist>
-                        <label className="field"><span className="eyebrow">Description{asDrafted ? (stretch.draft?.source === "capture" || single ? " · drafted from capture" : ` · drafted by AI${stretch.draft!.source === "sample" ? " (sample)" : ""}`) : ""}</span><input autoFocus value={description} title="The narrative the client sees; the rules check it as you type." onChange={(e) => setDescription(e.target.value)} /></label>
+                        <label className="field"><span className="eyebrow">Description{asDrafted ? (stretch.draft?.source === "capture" || single ? " · drafted from capture" : ` · drafted by AI${stretch.draft!.source === "sample" ? " (sample)" : ""}`) : ""}</span><input autoFocus value={description} placeholder={mergeInto ? `Leave empty to keep “${mergeInto.description}”, or add what this time was.` : undefined} title={mergeInto ? "This time merges into the entry kept on this matter the same day. What you write here is added to its description; left empty, the description stays as it is." : "The narrative the client sees; the rules check it as you type."} onChange={(e) => setDescription(e.target.value)} /></label>
                         <div className="row gap">
                             <label className="field"><span className="eyebrow">Start · {dayLabel(stretch.startedAt)}</span><input type="time" value={startText} title="When the work started." onChange={(e) => setStartText(e.target.value)} /></label>
                             <label className="field"><span className="eyebrow">End</span><input type="time" value={endText} title="When the work ended." onChange={(e) => setEndText(e.target.value)} /></label>
@@ -1495,7 +1551,13 @@ function MattersView({ w, now, onReview, focus = null, onFocused = () => undefin
         return m;
     }, [w]);
     const rows = w.projects.map((p) => ({ p, stats: statsFor(w, p.id, start, end, amounts), waiting: waiting(p.name) }));
-    const open = rows.filter((r) => !r.p.archived).sort((a, b) => b.stats.tracked - a.stats.tracked || a.p.name.localeCompare(b.p.name));
+    // The order picked (also the Matter menu's): most recent work, by name, or most time. On this page "most used" is
+    // the time in the range shown first, so the list agrees with its Tracked column, then all time.
+    const order = matterOrderOf(w.preferences);
+    const use = useMemo(() => matterUse(w), [w]);
+    const [adding, setAdding] = useState(false);
+    const sorted = orderMatters(rows.filter((r) => !r.p.archived), (r) => r.p.name, use, order);
+    const open = order === "used" ? sorted.sort((a, b) => b.stats.tracked - a.stats.tracked) : sorted;
     const archived = rows.filter((r) => r.p.archived).sort((a, b) => a.p.name.localeCompare(b.p.name));
     const none = statsFor(w, null, start, end, amounts);
     const total = open.reduce((n, r) => n + r.stats.value, 0);
@@ -1526,15 +1588,16 @@ function MattersView({ w, now, onReview, focus = null, onFocused = () => undefin
         <>
             <Heading eyebrow={label} title="Your matters." />
             <MatterLinks w={w} />
-            <div className="row between wrap">{rangeTabs}</div>
+            <div className="row between wrap gap">{rangeTabs}<span className="row gap wrap">{open.length > 1 && <MatterOrderPicker order={order} />}<button type="button" className="primary new-matter" title="Add a matter before any time is kept on it." onClick={() => setAdding(true)}>New matter</button></span></div>
+            {adding && <NewMatterSheet onClose={() => setAdding(false)} onMade={(id) => { setAdding(false); setSelected(id); }} />}
             <div className="metrics">
                 <Metric label="Billable value" value={dollars(total)} detail={((n) => `${hr(Math.round(billable * 100) / 100)} billable across ${n} ${n === 1 ? "matter" : "matters"}`)(open.filter((r) => r.stats.tracked > 0).length)} />
-                <Metric label="Open matters" value={String(open.length)} detail={archived.length ? `${archived.length} archived` : "Made when you keep time on a matter"} />
+                <Metric label="Open matters" value={String(open.length)} detail={archived.length ? `${archived.length} archived` : "Made here, or when you keep time on a matter"} />
                 <Metric label="No matter" value={cardTime(none.tracked)} detail={none.entries.length ? `${none.entries.length} ${none.entries.length === 1 ? "entry" : "entries"} kept without one` : "Everything kept is on a matter"} />
             </div>
             <Panel tour="matters">
                 <div className="matter-row head eyebrow" aria-hidden="true"><span /><span>Matter</span><span>Tracked</span><span>Billable</span><span>Value</span><span>Review</span></div>
-                {open.length === 0 && <Empty title="No matters yet." detail="Keep time from the Activity inbox with a matter named, and the matter appears here with its time and rate." />}
+                {open.length === 0 && <Empty title="No matters yet." detail="Add one with New matter, or keep time from the Activity inbox with a matter named, and it appears here with its time and rate." />}
                 {open.map(row)}
                 {none.entries.length > 0 && (
                     <button type="button" className="matter-row" title="Open the time kept without a matter." onClick={() => setSelected("none")}>

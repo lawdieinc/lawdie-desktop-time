@@ -734,3 +734,33 @@ Same day, seen live on this Mac (0.18.7, Honeybadger 23:27 UTC): 11 s after laun
 the Authorization header ("Cannot convert argument to a ByteString … index 12 … 65533", the same on Nov 22), while a sync five minutes
 later read it right. `TokenFile.load()` now returns null for anything but printable ASCII (tokens are `ldt_` + base64url), so the round
 waits for the next try. Tested in `src/main/sync.test.ts`. A 502/503/504 from GitHub on an update check is a network failure (`isNetworkError`). Version 0.18.11.
+2026-12-04, from a user: Approve asked for a description even when the time was merging into an entry that already had one.
+A row with no description of its own that has a `sameDayEntry` now approves: `approveCheck` checks and keeps it under the
+entry's description (`joinNarratives` adds nothing, so the entry's stands, hours added), and "no-description" is only for a
+row that would be an entry of its own. The Edit sheet opens such a row with an empty Description ("Leave empty to keep “…”",
+no longer the document's name, which Approve would have joined on) and Approve there accepts it empty. Tested in
+`keep.test.ts`; both paths approved through the harness on a scratch workspace. No What's new entry yet: add one with the release.
+Same day, from the same user: the Matter menu's top result was covered while typing. The search box takes the focus when the
+menu opens, and `tips.ts` shows a focused control's `title` as a bubble under it, which is where the first result sits. The
+search box and the results in `MatterSearch` have no `title` now (the box's words are its aria-label), and any key hides a
+tooltip (before, only Escape).
+Same day, from the same user's notes: Matters has New matter (`NewMatterSheet` in App.tsx → `addProject()` in model.ts: name,
+and optionally client, rate, number; refused for no name, "Personal" or an open matter's name; `Project.createdAt`; its page
+opens next), so a matter can exist before any time is kept on it and is in every row's Matter menu. And matters are listed in
+an order the person picks, "Most recent" (the default), "A–Z" or "Most used" (`src/shared/matterOrder.ts`, tested in
+`matterOrder.test.ts`: `matterUse()` is each matter's last work and its kept plus waiting time, `orderMatters()` sorts by it,
+ties and matters with no time by name): one preference (`matterOrder`) set from the Matters page or inside the Matter menu
+(`MatterOrderPicker`), for both. On the Matters page "Most used" puts the time in the range shown first, so the list agrees
+with its Tracked column. Before, the page was by time in the range and the menu by name. Schema stays 3 (both optional).
+Seen through the harness. No What's new entry yet: add one with the release.
+Same day, from the same notes ("blank/empty captures … maybe system overload at ~920 entries; the system should handle normal
+attorney load"): not reproduced, and nothing found that blanks a screenshot under load (a browser is never pictured, by rule).
+What was found and fixed is the AI round (`src/main/matters.ts`), which is what fills a row in: a batch Kiwi could not answer
+threw out of the whole round, was asked again unchanged 30 minutes later, and nothing behind it or after it (drafts after
+matters) was reached, so with a long backlog rows stayed without a summary, matter or description. Now each stage fails on its
+own (`Matters.stage`); a batch that is too much for Kiwi (`tooMuch`: a timeout, 500/502/504, 413) is asked again at half the
+size down to `MIN_BATCH` (summaries 5, matters 20, drafts 5) and the smaller size stays for the run; one that fails at the
+smallest size is set aside for the run so the next is asked; offline ends that stage only; a disconnected computer still ends
+the round. Drafts clear a backlog like summaries do (up to 40 requests on the first round of a run, then 5).
+`matterRequest(w, batch, skip)` and `draftRequest(w, skip, batch)` take the size and what to skip. Tested in
+`src/main/matters.test.ts`. Still open: confirm on the user's computer what the blank rows are (a picture of one, or the log).

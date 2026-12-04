@@ -42,6 +42,8 @@ export type Project = {
     color: string;
     hourlyRate: number;
     archived: boolean;
+    /** When it was made on the Matters page (`addProject`): a matter with no time yet is still "recent". */
+    createdAt?: string;
     /** What a model made of the matter's work, shown on its page. Nothing writes one yet but
      *  sample data ("sample"); Kiwi is meant to ("kiwi"). */
     insight?: MatterInsight | null;
@@ -424,6 +426,8 @@ export type Preferences = {
     onboardedAt?: string | null;
     /** Hours are billed and shown in tenths of an hour or quarter hours (src/shared/billingMode.ts). Absent is tenths. */
     billingMode?: "tenths" | "quarters";
+    /** The order matters are listed in, on the Matters page and in the Matter menu (src/shared/matterOrder.ts). Absent is most recent. */
+    matterOrder?: "recent" | "name" | "used";
     /** The newest What's new release dismissed on this computer (src/shared/releases.ts). Absent: the card opens once. */
     seenRelease?: string | null;
 };
@@ -998,6 +1002,24 @@ const CODE_SETS = new Set<unknown>(["project", "counseling", "litigation"]);
 /** Lines as typed, trimmed, blanks dropped, each cut to BILLING_LINE_MAX and at most BILLING_LINES_MAX of them. */
 export const cleanLines = (lines: readonly string[]): string[] => lines.map((l) => String(l).trim().slice(0, BILLING_LINE_MAX)).filter(Boolean).slice(0, BILLING_LINES_MAX);
 const linesValid = (lines: unknown): boolean => lines == null || (Array.isArray(lines) && lines.length <= BILLING_LINES_MAX && lines.every((l) => typeof l === "string" && l.length <= BILLING_LINE_MAX));
+
+/**
+ * A matter made by hand on the Matters page (2026-12-04), before any time is kept on it: a name, and optionally its
+ * client, rate and number. Refused: no name, "Personal", and the name of a matter already open (time waiting under
+ * that name with no matter yet is fine: keeping it uses this one).
+ */
+export function addProject(w: Workspace, input: { name: string; client?: string; hourlyRate?: number; matterNumber?: string }, now: number): Project {
+    const name = String(input.name ?? "").trim().slice(0, MATTER_MAX);
+    if (!name) throw new WorkspaceError("Give the matter a name.");
+    if (isPersonal(name)) throw new WorkspaceError("Personal is not a matter. Mark time personal with a row's Personal button.");
+    if (w.projects.some((x) => !x.archived && x.name.trim().toLowerCase() === name.toLowerCase())) throw new WorkspaceError(`There is already a matter called “${name}”.`);
+    const rate = input.hourlyRate ?? 0;
+    if (!Number.isFinite(rate) || rate < 0) throw new WorkspaceError("Enter a valid hourly rate.");
+    const number = String(input.matterNumber ?? "").trim().slice(0, 60);
+    const made: Project = { id: uuid(), name, nameBy: "person", client: String(input.client ?? "").trim().slice(0, 200), color: "gold", hourlyRate: rate, archived: false, createdAt: iso(now), ...(number ? { matterNumber: number } : {}) };
+    w.projects.push(made);
+    return made;
+}
 
 export function updateProject(w: Workspace, id: string, change: ProjectChange): void {
     const p = project(w, id);
@@ -1776,11 +1798,11 @@ export function validate(w: Workspace): Workspace {
             && (r.origin == null || r.origin === "import" || r.origin === "manual") && (r.prior == null || typeof r.prior === "object")))) &&
         (w.privateStretches == null || (Array.isArray(w.privateStretches) && w.privateStretches.every((x) => !!x && validIso(x.startedAt) && validIso(x.endedAt)))) &&
         Array.isArray(w.projects) && Array.isArray(w.entries) && Array.isArray(w.activities) &&
-        p && p.idleMinutes >= 1 && p.idleMinutes <= 60 && p.retentionDays >= 1 && p.retentionDays <= 365 && Array.isArray(p.excludedOwnerIDs) && (p.textSize == null || (TEXT_SIZES as readonly number[]).includes(p.textSize)) && (p.crashReports == null || typeof p.crashReports === "boolean") && (p.billingMode == null || p.billingMode === "tenths" || p.billingMode === "quarters") && (p.importMeetings == null || typeof p.importMeetings === "boolean") && (p.meetingTranscripts == null || typeof p.meetingTranscripts === "boolean") && meetingsValid(w) && (p.onboardedAt == null || validIso(p.onboardedAt)) && (p.seenRelease == null || (typeof p.seenRelease === "string" && p.seenRelease.length <= 32)) &&
+        p && p.idleMinutes >= 1 && p.idleMinutes <= 60 && p.retentionDays >= 1 && p.retentionDays <= 365 && Array.isArray(p.excludedOwnerIDs) && (p.textSize == null || (TEXT_SIZES as readonly number[]).includes(p.textSize)) && (p.crashReports == null || typeof p.crashReports === "boolean") && (p.billingMode == null || p.billingMode === "tenths" || p.billingMode === "quarters") && (p.matterOrder == null || p.matterOrder === "recent" || p.matterOrder === "name" || p.matterOrder === "used") && (p.importMeetings == null || typeof p.importMeetings === "boolean") && (p.meetingTranscripts == null || typeof p.meetingTranscripts === "boolean") && meetingsValid(w) && (p.onboardedAt == null || validIso(p.onboardedAt)) && (p.seenRelease == null || (typeof p.seenRelease === "string" && p.seenRelease.length <= 32)) &&
         new Set(w.entries.map((e) => e.id)).size === w.entries.length &&
         new Set(w.projects.map((x) => x.id)).size === w.projects.length &&
         new Set(w.activities.map((a) => a.id)).size === w.activities.length &&
-        w.projects.every((x) => Number.isFinite(x.hourlyRate) && x.hourlyRate >= 0 && insightValid(x.insight) && linesValid(x.billTo) && (x.codeSet == null || CODE_SETS.has(x.codeSet))) &&
+        w.projects.every((x) => Number.isFinite(x.hourlyRate) && x.hourlyRate >= 0 && (x.createdAt == null || validIso(x.createdAt)) && insightValid(x.insight) && linesValid(x.billTo) && (x.codeSet == null || CODE_SETS.has(x.codeSet))) &&
         billingValid(w.billing) && invoicesValid(w.invoices) &&
         w.entries.every((e) => validIso(e.startedAt) && validIso(e.endedAt) && ms(e.endedAt) > ms(e.startedAt) && Number.isFinite(e.hourlyRate) && e.hourlyRate >= 0 && (e.sittings == null || (Array.isArray(e.sittings) && sittingsValid(e))) && (e.activityIDs == null || Array.isArray(e.activityIDs)) && (e.drafted == null || DRAFT_SOURCES.has(e.drafted)) && shotsValid(e.screenshots, SCREENSHOTS_MAX * 20) && (e.hours == null || (Number.isFinite(e.hours) && e.hours >= 0 && e.hours <= 24))) &&
         (w.rulebooks == null || (Array.isArray(w.rulebooks) && w.rulebooks.every((r) => r && typeof r.clientId === "string" && Array.isArray(r.rules)))) &&

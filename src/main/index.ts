@@ -19,7 +19,7 @@ import { applyRules, type AppliedBill } from "@shared/applyRules";
 import { timeSheetDocx } from "./docx";
 import { readXlsx } from "./xlsx";
 import { appIcon, chooseApp, installedApps } from "./apps";
-import { archiveProject, closeActivity, setNarrative, deleteEntry, dismissActivities, describeActivities, editEntry, invoiceIssued, issueInvoice, keepLines, keepSeparate, mergeIntoEntry, mergeProjects, nextInvoiceNumber, pendingDays, pendingExpiring, referencedScreenshots, renameMatterNamed, setBilling, setBillingFile, setMatter, updateProject, type BillingSetup, type EntryChange, type InvoiceTerms, type KeepInput, type KeepLine, type Preferences, type ProjectChange, type Workspace } from "@shared/model";
+import { addProject, archiveProject, closeActivity, setNarrative, deleteEntry, dismissActivities, describeActivities, editEntry, invoiceIssued, issueInvoice, keepLines, keepSeparate, mergeIntoEntry, mergeProjects, nextInvoiceNumber, pendingDays, pendingExpiring, referencedScreenshots, renameMatterNamed, setBilling, setBillingFile, setMatter, updateProject, type BillingSetup, type EntryChange, type InvoiceTerms, type KeepInput, type KeepLine, type Preferences, type ProjectChange, type Workspace } from "@shared/model";
 import { addManualTime, editActivityTime, setRowHours, type ManualInput } from "@shared/manual";
 import { LOGO_MIN_PX, logoCandidates, siteURL } from "@shared/logo";
 import { addRulebook, removeClientRule, removeRulebook, saveClientRule, updateRulebook, type ClientRuleInput, type RulebookInput } from "@shared/clientRulebooks";
@@ -285,6 +285,12 @@ app.whenReady().then(() => {
         ...(Array.isArray(change?.billTo) ? { billTo: change.billTo.map(String) } : {}),
         ...(change?.codeSet !== undefined ? { codeSet: change.codeSet } : {}),
     })));
+    // A matter made on the Matters page: its id, or null when it was refused (no name, a name already taken).
+    ipcMain.handle("addProject", (_e, input: { name: string; client?: string; hourlyRate?: number; matterNumber?: string }) => {
+        let id: string | null = null;
+        const ok = store.change((w) => { id = addProject(w, { name: String(input?.name ?? ""), client: String(input?.client ?? ""), hourlyRate: Number(input?.hourlyRate ?? 0), matterNumber: String(input?.matterNumber ?? "") }, clock()).id; });
+        return ok ? id : null;
+    });
     ipcMain.handle("mergeProjects", (_e, fromID: string, intoID: string) => store.change((w) => mergeProjects(w, String(fromID), String(intoID))));
     ipcMain.handle("archiveProject", (_e, id: string, archived: boolean) => store.change((w) => archiveProject(w, String(id), archived === true)));
     ipcMain.handle("clearActivity", () => { const ok = store.change((w) => { w.activities = []; w.currentActivity = null; w.preferences.captureEnabled = false; }); if (ok) store.say("Activity cleared and capture paused. Saved time entries are unchanged."); return ok; });

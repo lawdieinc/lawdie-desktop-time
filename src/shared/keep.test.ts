@@ -340,6 +340,26 @@ describe("time on a matter already kept that day", () => {
         });
     }
 
+    it("approves a row with no description into the entry kept that day, whose description stands", () => {
+        const w = day([0, 30], [120, 150]);
+        renameMatterNamed(w, "Beta deal", "Acme lease");
+        delete w.activities.find((a) => a.id === "r")!.description;
+        const row = inboxRowOf(w, ["r"])!;
+        expect(approveCheck(w, row.stretch, row.sittings, row.matter, NOW)).toMatchObject({ ok: true, label: "Revised the lease" });
+        // The Edit sheet opens with an empty description rather than the document's name.
+        expect(keepStart(w, row.stretch, row.sittings, row.matter, row.stretch.name).description).toBe("");
+        const r = approveRows(w, [["r"]], NOW);
+        expect(r.skipped).toEqual([]);
+        expect(w.entries).toHaveLength(1);
+        expect(w.entries[0]).toMatchObject({ description: "Revised the lease", hours: 1 });
+        // With nothing kept that day, a description is still needed.
+        const alone = day([0, 30], [26 * 60, 26 * 60 + 30]);
+        renameMatterNamed(alone, "Beta deal", "Acme lease");
+        delete alone.activities.find((a) => a.id === "r")!.description;
+        const lone = inboxRowOf(alone, ["r"])!;
+        expect(approveCheck(alone, lone.stretch, lone.sittings, lone.matter, NOW)).toMatchObject({ ok: false, reason: "no-description" });
+    });
+
     it("keeps time on another day, another matter, an invoiced entry or one the person kept apart as its own entry", () => {
         const nextDay = day([0, 30], [26 * 60, 26 * 60 + 30]);
         renameMatterNamed(nextDay, "Beta deal", "Acme lease");

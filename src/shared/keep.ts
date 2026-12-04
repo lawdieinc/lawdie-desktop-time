@@ -79,7 +79,8 @@ export function keepStart(w: Workspace, stretch: Stretch, sittings: readonly Act
     const single = singleOf(w, stretch, sittings, matter ?? "");
     return {
         matter: matter ?? "",
-        description: descriptionOf(sittings)?.text ?? single?.description ?? initialDescription,
+        // A row with no description of its own that merges into the entry kept that day opens empty: that entry's stands.
+        description: descriptionOf(sittings)?.text ?? (sameDayEntry(w, stretch.activityIDs, matter) ? "" : single?.description ?? initialDescription),
         billable: true,
         startText: timeValue(stretch.startedAt),
         endText: timeValue(stretch.endedAt),
@@ -200,12 +201,17 @@ export function approveCheck(w: Workspace, stretch: Stretch, sittings: readonly 
     if (isPersonal(matter) || sittings.some((a) => isPersonal(a.matter))) return no("personal", APPROVE_MESSAGES.personal);
     if (!matter?.trim()) return no("no-matter", APPROVE_MESSAGES.noMatter);
     // Same matter, same day: nothing to ask, Approve merges into that entry (keepOrMerge). Otherwise the row's question stands.
-    if (!sameDayEntry(w, ids, matter) && keptMatch(w, ids)) return no("merge-question", APPROVE_MESSAGES.mergeQuestion);
-    if (!descriptionOf(sittings)) return no("no-description", APPROVE_MESSAGES.noDescription);
+    const joins = sameDayEntry(w, ids, matter);
+    if (!joins && keptMatch(w, ids)) return no("merge-question", APPROVE_MESSAGES.mergeQuestion);
+    // Merging into an entry that already says what the work was needs no description of its own: the entry's stands.
+    const described = !!descriptionOf(sittings);
+    if (!described && !joins?.description.trim()) return no("no-description", APPROVE_MESSAGES.noDescription);
     if (importedCovered(w, ids, now, remaining)) return no("imported-overlap", APPROVE_MESSAGES.importedOverlap, true);
     // As keepStretch has it: one row, one Kiwi matter.
     if (new Set(sittings.filter((a) => a.matter === matter && a.kiwiProjectID).map((a) => a.kiwiProjectID)).size > 1) return no("kiwi-matters", APPROVE_MESSAGES.kiwiMatters, true);
-    const start = keepStart(w, stretch, sittings, matter, stretch.name);
+    const opening = keepStart(w, stretch, sittings, matter, stretch.name);
+    // Undescribed time that merges is checked, and kept, under the entry's own description (joinNarratives adds nothing).
+    const start = described || !joins ? opening : { ...opening, description: joins.description };
     const p = keepPreview(w, stretch, sittings, start, start.single);
     if (!p.preview || !p.input.description.trim()) return no("no-time", APPROVE_MESSAGES.noTime);
     if (p.findings.length) return no("rules", `${possessive(p.rc.book?.client ?? "The client")} rules flag this entry: ${p.findings[0].message}`, true);

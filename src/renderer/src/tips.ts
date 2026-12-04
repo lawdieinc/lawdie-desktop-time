@@ -64,7 +64,8 @@ export function installTips(): void {
     document.addEventListener("focusin", (e) => { const el = find(e.target); if (el) show(el); });
     document.addEventListener("focusout", hide);
     document.addEventListener("mousedown", hide);
-    document.addEventListener("keydown", (e) => { if (e.key === "Escape") hide(); });
+    // Any key hides it: a box being typed in must not keep a bubble over what its typing brings up.
+    document.addEventListener("keydown", hide);
     window.addEventListener("scroll", hide, true);
     window.addEventListener("resize", hide);
 }
