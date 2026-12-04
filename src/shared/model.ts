@@ -1223,6 +1223,8 @@ export function keptMatch(w: Workspace, activityIDs: readonly string[]): TimeEnt
     const matter = rows.find((a) => a.matter)?.matter?.trim().toLowerCase() ?? null;
     const keys = new Set(rows.map(workKey));
     const candidates = w.entries.filter((e) => {
+        // Never across days (2026-12-04): an entry is one day's time, so yesterday's entry is never offered today's.
+        if (dayOf(ms(e.startedAt)) !== dayOf(start)) return false;
         if (e.source !== "desktop" || declined.has(e.id) || ms(e.endedAt) > start || start - ms(e.endedAt) > MERGE_WINDOW_MS) return false;
         const from = [e.activityID, ...(e.activityIDs ?? [])].filter((id): id is string => !!id).map((id) => w.activities.find((a) => a.id === id));
         if (!from.length || from.some((a) => !a || a.disposition !== "kept")) return false;
@@ -1263,6 +1265,7 @@ export function mergeIntoEntry(w: Workspace, activityIDs: readonly string[], ent
     if (!entry || entry.source !== "desktop") throw new WorkspaceError("That entry is no longer there to merge into.");
     const fresh = w.activities.filter((a) => activityIDs.includes(a.id) && a.disposition === "pending");
     if (!fresh.length) throw new WorkspaceError("This activity has already been reviewed.");
+    if (fresh.some((a) => dayOf(ms(a.startedAt)) !== dayOf(ms(entry.startedAt)))) throw new WorkspaceError("That entry is from another day. Time is kept day by day, so this is kept as its own entry.");
     const matter = project(w, entry.projectID)?.name ?? null;
     const from = new Set([entry.activityID, ...(entry.activityIDs ?? [])]);
     const original = w.activities.filter((a) => from.has(a.id)).sort((a, b) => ms(a.startedAt) - ms(b.startedAt));
@@ -1679,7 +1682,7 @@ export function stretchesOf(activities: readonly Activity[], gapMs = STRETCH_GAP
     for (const a of pending) {
         const key = a.mergeKey ? `merge:${a.mergeKey}` : stretchKey(a);
         const last = open.get(key);
-        if (last && (a.mergeKey || (ms(a.startedAt) - ms(last.endedAt) <= gapMs && localDayOf(a.startedAt) === localDayOf(last.startedAt)))) {
+        if (last && localDayOf(a.startedAt) === localDayOf(last.startedAt) && (a.mergeKey || ms(a.startedAt) - ms(last.endedAt) <= gapMs)) {
             last.activityIDs.push(a.id);
             last.endedAt = a.endedAt;
             last.seconds += seconds(a);

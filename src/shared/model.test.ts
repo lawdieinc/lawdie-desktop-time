@@ -100,6 +100,27 @@ describe("new time on work already kept", () => {
         w.activities.push(later);
         return { w, entry, later };
     }
+    // 2026-12-04, a user: "Add to entry" merged with the prior day's entry. Time is kept day by day, never aggregated.
+    it("never offers or merges into another day's entry, and never lists two days' merged time as one row", () => {
+        const w = emptyWorkspace();
+        const day = (d: number, h: number, m = 0): string => new Date(2026, 10, d, h, m).toISOString();
+        const first = activity({ id: "first", matter: "Whitfield", startedAt: day(3, 22), endedAt: day(3, 23) });
+        w.activities.push(first);
+        const entry = keepActivity(w, first.id, { description: "Motion to dismiss", projectID: null, matter: "Whitfield", billable: true }, Date.parse(day(3, 23, 1)));
+        const next = activity({ id: "next", matter: "Whitfield", startedAt: day(4, 0, 30), endedAt: day(4, 1) });
+        const same = activity({ id: "same", startedAt: day(3, 23, 20), endedAt: day(3, 23, 40), title: first.title, ownerID: first.ownerID });
+        w.activities.push(next, same);
+        expect(keptMatch(w, ["next"])).toBeNull(); // 90 minutes later, but the next day
+        expect(keptMatch(w, ["same"])?.id).toBe(entry.id);
+        expect(() => mergeIntoEntry(w, ["next"], entry.id)).toThrow(/another day/);
+        expect(w.entries.map((e) => e.id)).toEqual([entry.id]);
+        // A row merged across days by an older version is listed day by day.
+        mergeIntoEntry(w, ["same"], entry.id);
+        next.mergeKey = entry.id;
+        const rows = inboxOf(w.activities).groups.map((g) => [...g.activityIDs].sort());
+        expect(rows).toContainEqual(["next"]);
+        expect(rows.some((r) => r.includes("next") && r.length > 1)).toBe(false);
+    });
     it("offers the kept entry on the same matter within 24 hours, not after, not another matter, not a manual entry", () => {
         const { w, entry, later } = kept();
         expect(keptMatch(w, [later.id])?.id).toBe(entry.id);

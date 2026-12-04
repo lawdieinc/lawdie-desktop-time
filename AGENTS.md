@@ -802,3 +802,8 @@ while the rest goes through. Nothing is set aside when the server does not answe
 being offline stops at once as before. The wire contract is unchanged (both servers upsert on the app's ids and never read
 absence as deletion; read in Kiwi and the CRM, neither changed). The top bar shows the whole error as its tooltip.
 `syncBatches()` in model.ts is no longer called by the app.
+Same day, a user: "Add to entry" merged with the prior day's entry; time is kept day by day and **never aggregated across
+days**. `keptMatch()` offers only an entry of the row's own local day (the 24-hour window of 2026-11-04 no longer reaches
+back over midnight), `mergeIntoEntry()` refuses another day's entry, and a row merged across days by an older version is
+listed one row per day (`inboxOf`, `stretchesOf`). Left as it was: one unbroken sitting that runs past midnight is one entry
+on the day it started. Tested in `model.test.ts`.
