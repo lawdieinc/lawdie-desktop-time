@@ -544,6 +544,8 @@ describe("matters", () => {
         expect(body.examples).toEqual([expect.objectContaining({ document: "Harbor lease.docx", matter: "Harbor Lease Renewal" })]);
         expect(JSON.stringify(body)).not.toContain("Live.docx");
         expect(matterRequest(w, 2)!.ids).toEqual(["o1", "w1"]);
+        // Activities Kiwi could not answer for are skipped for the run, so the ones after them are asked.
+        expect(matterRequest(w, 2, new Set(["o1"]))!.ids).not.toContain("o1");
         // On-screen text alone is something to read, and it is sent.
         w.activities.push(activity({ id: "t1", app: "Microsoft Teams", screenText: "Princess Pillow – licence call" }));
         expect(matterRequest(w)!.body.activities.find((a) => a.id === "t1")?.screen_text).toBe("Princess Pillow – licence call");
@@ -686,6 +688,7 @@ describe("matters", () => {
         // Drafted rows are not asked again; the one Kiwi skipped is, unless the session already tried it.
         expect(draftRequest(w)!.rows.map((r) => r.id)).toEqual(["x1"]);
         expect(draftRequest(w, new Set(["x1:1"]))).toBeNull();
+        expect(draftRequest(w, new Set(), 1)!.rows).toHaveLength(1);
         expect(applyDrafts(w, req.rows, "garbage")).toBe(0);
     });
 

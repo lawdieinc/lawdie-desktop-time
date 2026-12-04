@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { KiwiFailure } from "@shared/kiwi";
 import { joinRequest } from "@shared/feed";
-import { matterRequest } from "@shared/matters";
+import { draftRequest, matterRequest } from "@shared/matters";
 import { report } from "./errors";
-import { JOINS_RETRY_MS, Matters } from "./matters";
+import { JOINS_RETRY_MS, MIN_BATCH, Matters } from "./matters";
 import type { Screenshots } from "./screenshots";
 import type { Store } from "./store";
 import type { TokenFile } from "./sync";
@@ -14,8 +14,9 @@ import type { TokenFile } from "./sync";
 const client = { joins: vi.fn(), summaries: vi.fn(), matters: vi.fn(), drafts: vi.fn(), insights: vi.fn() };
 vi.mock("@shared/kiwi", async (orig) => ({ ...(await orig<typeof import("@shared/kiwi")>()), KiwiClient: vi.fn(function () { return client; }) }));
 vi.mock("@shared/feed", () => ({ joinRequest: vi.fn(), applyJoins: vi.fn() }));
-vi.mock("@shared/summaries", () => ({ summaryRequest: vi.fn(() => null), applySummaries: vi.fn() }));
+vi.mock("@shared/summaries", () => ({ SUMMARY_BATCH: 40, summaryRequest: vi.fn(() => null), applySummaries: vi.fn() }));
 vi.mock("@shared/matters", () => ({
+    MATTER_BATCH: 150, DRAFT_BATCH: 30,
     matterRequest: vi.fn(), applyMatters: vi.fn(),
     draftRequest: vi.fn(() => null), applyDrafts: vi.fn(),
     insightRequest: vi.fn(() => null), applyInsights: vi.fn(),
@@ -94,5 +95,60 @@ describe("a timeout elsewhere in the round", () => {
         await suggestOnce(matters());
         expect(report).not.toHaveBeenCalled();
         expect(console.warn).toHaveBeenCalled();
+    });
+});
+
+// 2026-12-04: a person with about 920 rows waiting had many of them blank. One batch Kiwi could not answer ended
+// the whole round, the same batch was asked again half an hour later, and nothing behind it was ever reached.
+describe("a batch Kiwi cannot answer", () => {
+    const row = { id: "r1", activityIDs: ["a1"] };
+    beforeEach(() => {
+        client.joins.mockResolvedValue({ joins: [] });
+        client.drafts.mockResolvedValue({ drafts: [{ id: "r1" }] });
+        vi.mocked(draftRequest).mockReturnValueOnce({ rows: [row], body: {} } as never).mockReturnValue(null);
+    });
+
+    it("is asked again at half the size, the smaller size stays for the run, and drafting goes on", async () => {
+        vi.mocked(matterRequest).mockReturnValueOnce({ body: {}, ids: ["a1"] } as never).mockReturnValueOnce({ body: {}, ids: ["a1"] } as never).mockReturnValue(null);
+        client.matters.mockRejectedValueOnce(timeout()).mockResolvedValue({ assignments: [] });
+        const m = matters();
+        await m.suggest();
+        expect(vi.mocked(matterRequest).mock.calls.map((c) => c[1])).toEqual([150, 75, 75]);
+        expect(client.matters).toHaveBeenCalledTimes(2);
+        expect(client.drafts).toHaveBeenCalledTimes(1);
+        expect(report).not.toHaveBeenCalled();
+        vi.mocked(matterRequest).mockClear();
+        await m.suggest();
+        expect(vi.mocked(matterRequest).mock.calls[0][1]).toBe(75);
+    });
+
+    it("is set aside for the run once it fails at the smallest size, so the batch after it is asked", async () => {
+        const unreadable = new KiwiFailure("http", "Kiwi answered with an unexpected status (502).", 502);
+        vi.mocked(matterRequest).mockReturnValue({ body: {}, ids: ["bad"] } as never);
+        client.matters.mockRejectedValue(unreadable);
+        await matters().suggest();
+        // 150 → 75 → 38 → 20, then the batch of 20 fails too and is set aside.
+        const calls = vi.mocked(matterRequest).mock.calls;
+        expect(calls.map((c) => c[1]).slice(0, 5)).toEqual([150, 75, 38, MIN_BATCH.matters, MIN_BATCH.matters]);
+        expect([...(calls.at(-1)![2] as Set<string>)]).toEqual(["bad"]);
+        expect(report).toHaveBeenCalledWith("matters", unreadable);
+        expect(client.drafts).toHaveBeenCalledTimes(1);
+    });
+
+    it("ends only its own stage when the computer is offline", async () => {
+        vi.mocked(matterRequest).mockReturnValue({ body: {}, ids: ["a1"] } as never);
+        client.matters.mockRejectedValue(new KiwiFailure("transport", "Could not reach Kiwi: fetch failed"));
+        await matters().suggest();
+        expect(client.matters).toHaveBeenCalledTimes(1);
+        expect(client.drafts).toHaveBeenCalledTimes(1);
+        expect(report).not.toHaveBeenCalled();
+    });
+
+    it("still ends the round when the computer was disconnected", async () => {
+        vi.mocked(matterRequest).mockReturnValue({ body: {}, ids: ["a1"] } as never);
+        client.matters.mockRejectedValue(new KiwiFailure("invalid_token", "Kiwi did not accept this token."));
+        await matters().suggest();
+        expect(client.drafts).not.toHaveBeenCalled();
+        expect(store.status.at(-1)).toBe("Kiwi did not accept this token.");
     });
 });

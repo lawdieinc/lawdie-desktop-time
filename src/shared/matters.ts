@@ -59,8 +59,9 @@ export type MattersBody = {
 export type MatterRequest = { ids: string[]; body: MattersBody };
 
 /** The next batch to ask about, or null when there is nothing to ask. */
-export function matterRequest(w: Workspace, batch = MATTER_BATCH): MatterRequest | null {
-    const ask = unnamed(w).slice(0, batch);
+export function matterRequest(w: Workspace, batch = MATTER_BATCH, skip: ReadonlySet<string> = new Set()): MatterRequest | null {
+    // `skip`: activities Kiwi could not answer for this run, so the ones after them are still asked.
+    const ask = unnamed(w).filter((a) => !skip.has(a.id)).slice(0, batch);
     if (!ask.length) return null;
     const examples = w.activities
         .filter((a) => a.matterBy === "person" && readable(a))
@@ -308,13 +309,13 @@ export function reviewRows(activities: readonly Activity[]): ReviewRow[] {
  * A row the person has described in review is never drafted.
  * Examples are the descriptions the person wrote themselves, so drafts follow their wording.
  */
-export function draftRequest(w: Workspace, skip: ReadonlySet<string> = new Set()): { rows: ReviewRow[]; body: DraftsBody } | null {
+export function draftRequest(w: Workspace, skip: ReadonlySet<string> = new Set(), batch = DRAFT_BATCH): { rows: ReviewRow[]; body: DraftsBody } | null {
     const byID = new Map(w.activities.map((a) => [a.id, a]));
     const need = reviewRows(w.activities).filter((r) => {
         const acts = r.activityIDs.map((id) => byID.get(id)).filter((a): a is Activity => !!a);
         const undrafted = acts.some((a) => a.description) ? 0 : acts.filter((a) => !a.draft).reduce((n, a) => n + spanSeconds(a), 0);
         return !skip.has(`${r.id}:${r.activityIDs.length}`) && undrafted > r.seconds * 0.25 && acts.some(readable);
-    }).slice(0, DRAFT_BATCH);
+    }).slice(0, Math.max(1, Math.min(batch, DRAFT_BATCH)));
     if (!need.length) return null;
     const groups = need.map((r) => ({
         id: r.id, matter: r.matter, seconds: Math.round(r.seconds),

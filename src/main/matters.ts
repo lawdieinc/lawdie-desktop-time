@@ -9,8 +9,8 @@ import { report } from "./errors";
    no one enters a key. What is sent and how answers are applied is src/shared/matters.ts. */
 
 import { KiwiClient, KiwiFailure, PRODUCTS } from "@shared/kiwi";
-import { applyDrafts, applyInsights, applyMatters, draftRequest, insightRequest, matterRequest } from "@shared/matters";
-import { applySummaries, summaryRequest } from "@shared/summaries";
+import { DRAFT_BATCH, MATTER_BATCH, applyDrafts, applyInsights, applyMatters, draftRequest, insightRequest, matterRequest } from "@shared/matters";
+import { SUMMARY_BATCH, applySummaries, summaryRequest } from "@shared/summaries";
 import type { Screenshots } from "./screenshots";
 import type { Store } from "./store";
 import type { TokenFile } from "./sync";
@@ -18,14 +18,24 @@ import type { TokenFile } from "./sync";
 /** In the background, every half hour; opening Activity asks sooner, at most every ten minutes. */
 export const SUGGEST_EVERY_MS = 30 * 60_000;
 export const SUGGEST_ON_OPEN_MS = 10 * 60_000;
-/** Summary requests a round (40 sittings each): a few normally, many on the first round of a run to clear a backlog. */
+/** Requests a stage makes in a round (summaries 40 sittings each, drafts 30 rows): a few normally, many on the first round of a run to clear a backlog. */
 const SUMMARY_ROUNDS = 5;
-const SUMMARY_BACKLOG_ROUNDS = 40;
+const DRAFT_ROUNDS = 5;
+const MATTER_ROUNDS = 10;
+const BACKLOG_ROUNDS = 40;
+/** The smallest batch a stage falls back to when Kiwi cannot answer a larger one (`Matters.stage`). */
+export const MIN_BATCH = { summaries: 5, matters: 20, drafts: 5 } as const;
+type Stage = keyof typeof MIN_BATCH;
 /** After Kiwi fails to answer which local matters are its own, the question waits this long before it is asked again. */
 export const JOINS_RETRY_MS = 6 * 60 * 60_000;
 
 /** The computer has to be connected again: the person's to fix, so the round stops and says so. */
 const disconnected = (err: unknown): err is KiwiFailure => err instanceof KiwiFailure && (err.code === "device_revoked" || err.code === "invalid_token");
+/**
+ * A batch was too much for Kiwi, where a smaller one may go through: its model ran past the timeout, could not be
+ * reached or read (502, 504), fell over (500), or the request was too large (413). Offline is not this.
+ */
+const tooMuch = (err: unknown): boolean => err instanceof KiwiFailure && (err.code === "too_large" || (err.code === "transport" && /timeout|aborted/i.test(err.message)) || (err.code === "http" && [500, 502, 504].includes(err.status ?? 0)));
 /** Kiwi never answered (offline, or a slow model past the timeout): not a bug here, so logged and not reported, as sync and the feed do. */
 function reportUnlessTransport(scope: string, err: unknown): void {
     if (err instanceof KiwiFailure && err.code === "transport") console.warn(`[${scope}]`, err.message);
@@ -40,6 +50,10 @@ export class Matters {
     private unansweredRows = new Set<string>();
     private unansweredMatters = new Set<string>();
     private unansweredSittings = new Set<string>();
+    private unansweredActivities = new Set<string>();
+    /** The batch each stage asks with: halved, for the run, each time Kiwi cannot answer one (`stage`). */
+    private batch: Record<Stage, number> = { summaries: SUMMARY_BATCH, matters: MATTER_BATCH, drafts: DRAFT_BATCH };
+    private draftBacklogCleared = false;
     private noSummaryRoute = false;
     /** Joins are not asked before this (after a failure), so a Kiwi that hangs on them costs one timeout, not every round. */
     private joinsAfter = 0;
@@ -81,36 +95,37 @@ export class Matters {
                 this.joinsAfter = Date.now() + JOINS_RETRY_MS;
                 reportUnlessTransport("joins", err);
             }
-            // Summaries first: a sitting's line helps name its matter and draft its row. A failure
-            // here (a Kiwi without the route yet, a slow model) leaves naming and drafting to go on.
-            if (!this.noSummaryRoute) try { await this.summarise(client); } catch (err) {
-                if (disconnected(err)) throw err;
-                // A Kiwi from before summaries (404): not a bug, and not asked again this run.
-                if (err instanceof KiwiFailure && err.status === 404) this.noSummaryRoute = true;
-                else reportUnlessTransport("summaries", err);
-            }
-            for (let round = 0; round < 10; round++) {
-                const request = matterRequest(this.store.workspace);
-                if (!request) break;
-                const answer = await client.matters(request.body);
-                // The person may have kept, dismissed or named some of these meanwhile; applyMatters skips those.
-                if (!this.store.change((w) => { applyMatters(w, request.ids, answer); })) break;
-            }
-            for (let round = 0; round < 5; round++) {
-                const request = draftRequest(this.store.workspace, this.unansweredRows);
-                if (!request) break;
-                const answer = await client.drafts(request.body);
-                const answered = new Set(answer.drafts.map((d) => d.id));
-                for (const r of request.rows) if (!answered.has(r.id)) this.unansweredRows.add(`${r.id}:${r.activityIDs.length}`);
-                if (!this.store.change((w) => { applyDrafts(w, request.rows, answer); })) break;
-            }
+            // Summaries first: a sitting's line helps name its matter and draft its row. Each stage fails on its
+            // own (`stage`): a Kiwi without the route yet, or a slow model, leaves the stages after it to go on.
+            if (!this.noSummaryRoute) await this.summarise(client);
+            await this.stage("matters", MATTER_ROUNDS,
+                (batch) => matterRequest(this.store.workspace, batch, this.unansweredActivities),
+                async (request) => {
+                    const answer = await client.matters(request.body);
+                    // The person may have kept, dismissed or named some of these meanwhile; applyMatters skips those.
+                    return this.store.change((w) => { applyMatters(w, request.ids, answer); });
+                },
+                (request) => { for (const id of request.ids) this.unansweredActivities.add(id); });
+            const draftsDone = await this.stage("drafts", this.draftBacklogCleared ? DRAFT_ROUNDS : BACKLOG_ROUNDS,
+                (batch) => draftRequest(this.store.workspace, this.unansweredRows, batch),
+                async (request) => {
+                    const answer = await client.drafts(request.body);
+                    const answered = new Set(answer.drafts.map((d) => d.id));
+                    for (const r of request.rows) if (!answered.has(r.id)) this.unansweredRows.add(`${r.id}:${r.activityIDs.length}`);
+                    return this.store.change((w) => { applyDrafts(w, request.rows, answer); });
+                },
+                (request) => { for (const r of request.rows) this.unansweredRows.add(`${r.id}:${r.activityIDs.length}`); });
+            if (draftsDone) this.draftBacklogCleared = true;
             const insights = insightRequest(this.store.workspace, Date.now(), this.unansweredMatters);
-            if (insights) {
+            if (insights) try {
                 const answer = await client.insights(insights);
                 const answered = new Set(answer.insights.map((i) => i.id));
                 for (const m of insights.matters) if (!answered.has(m.id)) this.unansweredMatters.add(m.id);
                 const now = Date.now();
                 this.store.change((w) => { applyInsights(w, answer, now); });
+            } catch (err) {
+                if (disconnected(err)) throw err;
+                reportUnlessTransport("insights", err);
             }
             this.store.setMatterStatus(false, null);
         } catch (err) {
@@ -124,22 +139,54 @@ export class Matters {
         }
     }
 
+    /**
+     * One stage of the round, a batch at a time, up to `rounds` batches: `next` builds the request for a batch size
+     * (null when nothing is left), `ask` sends it and applies the answer (false stops the stage). Built for a person
+     * with a long backlog (2026-12-04: about 920 rows waiting, many of them blank): before, one batch Kiwi could not
+     * answer threw out of the whole round, the same batch was asked again half an hour later, and nothing behind it
+     * (nor the stages after it) was ever reached. Now a batch that is too much for Kiwi (`tooMuch`) is asked again at
+     * half the size, down to MIN_BATCH, and the smaller size stays for the run; one that still fails at the smallest
+     * size is set aside for the run (`setAside`) and the stage goes on with the next. Any other failure (offline)
+     * ends this stage only. A disconnected computer still ends the round. True when nothing is left to ask.
+     */
+    private async stage<R>(name: Stage, rounds: number, next: (batch: number) => R | null, ask: (request: R) => Promise<boolean>, setAside: (request: R) => void): Promise<boolean> {
+        let failures = 0;
+        for (let round = 0; round < rounds; round++) {
+            const request = next(this.batch[name]);
+            if (!request) return true;
+            try {
+                if (!(await ask(request))) return false;
+            } catch (err) {
+                if (disconnected(err)) throw err;
+                // A Kiwi from before summaries (404): not a bug, and not asked again this run.
+                if (name === "summaries" && err instanceof KiwiFailure && err.status === 404) { this.noSummaryRoute = true; return false; }
+                // A few goes at most: each may have waited out the whole timeout.
+                if (!tooMuch(err) || ++failures > 6) { reportUnlessTransport(name, err); return false; }
+                if (this.batch[name] > MIN_BATCH[name]) { this.batch[name] = Math.max(MIN_BATCH[name], Math.ceil(this.batch[name] / 2)); console.warn(`[${name}]`, `${err instanceof Error ? err.message : err}; asking ${this.batch[name]} at a time`); }
+                else { setAside(request); reportUnlessTransport(name, err); }
+            }
+        }
+        return false;
+    }
+
     /** A line for each finished sitting, a batch at a time, with its screenshots made small when it has some. */
     private async summarise(client: KiwiClient): Promise<void> {
-        const rounds = this.summaryBacklogCleared ? SUMMARY_ROUNDS : SUMMARY_BACKLOG_ROUNDS;
-        for (let round = 0; round < rounds; round++) {
-            const request = summaryRequest(this.store.workspace, this.unansweredSittings);
-            if (!request) { this.summaryBacklogCleared = true; break; }
-            for (const s of request.body.sittings) {
-                const images = (request.shots[s.id] ?? []).map((shot) => this.shots.forSummary(shot)).filter((x): x is string => !!x);
-                if (images.length) { s.images = images; s.image = images[0]; } else delete request.shots[s.id];
-            }
-            const answer = await client.summaries(request.body);
-            if (!this.store.workspace.preferences.suggestMatters) break;
-            let done: string[] = [];
-            if (!this.store.change((w) => { done = applySummaries(w, request, answer); })) break;
-            const got = new Set(done);
-            for (const id of request.ids) if (!got.has(id)) this.unansweredSittings.add(id);
-        }
+        const done = await this.stage("summaries", this.summaryBacklogCleared ? SUMMARY_ROUNDS : BACKLOG_ROUNDS,
+            (batch) => summaryRequest(this.store.workspace, this.unansweredSittings, batch),
+            async (request) => {
+                for (const s of request.body.sittings) {
+                    const images = (request.shots[s.id] ?? []).map((shot) => this.shots.forSummary(shot)).filter((x): x is string => !!x);
+                    if (images.length) { s.images = images; s.image = images[0]; } else delete request.shots[s.id];
+                }
+                const answer = await client.summaries(request.body);
+                if (!this.store.workspace.preferences.suggestMatters) return false;
+                let got: string[] = [];
+                if (!this.store.change((w) => { got = applySummaries(w, request, answer); })) return false;
+                const answered = new Set(got);
+                for (const id of request.ids) if (!answered.has(id)) this.unansweredSittings.add(id);
+                return true;
+            },
+            (request) => { for (const id of request.ids) this.unansweredSittings.add(id); });
+        if (done) this.summaryBacklogCleared = true;
     }
 }
