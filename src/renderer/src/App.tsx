@@ -180,7 +180,7 @@ export function App(): ReactNode {
                     <span className="crumbs"><span className="muted">Workspace</span><span className="muted">›</span><span>{route === "rules" ? "Time › Client rules" : ROUTES.find((r) => r.key === route)?.label}</span></span>
                     {!state.loadFailed && <SearchBar w={w} onOpen={openHit} />}
                     <span className="grow" />
-                    <span className={"muted" + (w.sync?.targets.some((t) => t.lastError) ? " danger" : "")}>{statusLine(state, now)}</span>
+                    <span className={"muted" + (w.sync?.targets.some((t) => t.lastError) ? " danger" : "")} title={w.sync?.targets.find((t) => t.lastError)?.lastError ?? undefined}>{statusLine(state, now)}</span>
                     <span className="divider" />
                     <span className="muted">{new Date(viewNow(w, now)).toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" })}</span>
                 </header>
@@ -233,6 +233,8 @@ function statusLine(state: AppState, now: number): string {
     const product = destinationLabel(sync.targets.map((t) => t.product));
     if (state.syncing) return `Syncing to ${product}…`;
     const failed = sync.targets.find((t) => t.lastError);
+    // One item set aside while the rest went through (src/shared/syncPlan.ts) is not a failed sync.
+    if (failed?.lastError!.startsWith("Everything synced except")) return `Synced to ${PRODUCTS[failed.product].label}, except one item · see Settings`;
     if (failed) return `${PRODUCTS[failed.product].label} sync failed · ${failed.lastError!.slice(0, 60)}`;
     const times = sync.targets.map((t) => t.lastSyncedAt);
     if (times.some((t) => !t)) return `Connected to ${product} · not synced yet`;

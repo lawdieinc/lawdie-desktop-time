@@ -6,10 +6,11 @@ import { accountOf } from "@shared/feed";
    are in src/shared and are pure. */
 
 import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 import { safeStorage } from "electron";
 import { KiwiClient, KiwiFailure, PRODUCTS, destinationLabel, productsFor, type Destination, type Product } from "@shared/kiwi";
-import { carriedDeletions, markSynced, syncBatches, syncRequest, type SyncTarget } from "@shared/model";
+import { carriedDeletions, markSynced, syncRequest, type SyncRequest, type SyncTarget } from "@shared/model";
+import { SYNC_REQUESTS_PER_RUN, halves, readLedger, recordSent, refuse, syncPlan, type SyncLedger } from "@shared/syncPlan";
 import type { Store } from "./store";
 
 export const SYNC_EVERY_MS = 60_000;
@@ -39,12 +40,43 @@ export class TokenFile {
     }
 }
 
+/**
+ * What each destination has taken (src/shared/syncPlan.ts), one ledger per product and paired device, in a file beside
+ * the token: ids and fingerprints only, nothing of the work. Missing or unreadable, everything is sent again, which is
+ * safe (the destinations upsert). A computer paired again is a new device, so it sends everything once.
+ */
+export class SentFile {
+    private all: Record<string, SyncLedger> | null = null;
+    constructor(readonly path: string) {}
+    of(target: Pick<SyncTarget, "product" | "deviceID">): SyncLedger {
+        if (!this.all) {
+            this.all = {};
+            try { for (const [k, v] of Object.entries(JSON.parse(readFileSync(this.path, "utf8")) as Record<string, unknown>)) this.all[k] = readLedger(v); } catch { /* none yet, or unreadable: start over */ }
+        }
+        return (this.all[`${target.product}:${target.deviceID}`] ??= readLedger(null));
+    }
+    save(): void {
+        if (!this.all) return;
+        try { mkdirSync(dirname(this.path), { recursive: true, mode: 0o700 }); writeFileSync(this.path, JSON.stringify(this.all), { mode: 0o600 }); } catch { /* sent again next time */ }
+    }
+    clear(): void {
+        this.all = {};
+        try { unlinkSync(this.path); } catch { /* already gone */ }
+    }
+}
+
+/** A request the destination could not take, where a smaller one may go through or show which item is at fault: too slow, too large, a conflict or a server error. */
+const divisible = (err: unknown): boolean => err instanceof KiwiFailure && (err.code === "too_large" || (err.code === "transport" && /timeout|aborted/i.test(err.message)) || (err.code === "http" && [409, 422, 500, 502, 504].includes(err.status ?? 0)));
+
+/** How long one sync may go on making requests. */
+const SYNC_RUN_MS = 50_000;
+
 const client = (product: Product, serverURL: string, token: string): KiwiClient => new KiwiClient(serverURL, token, fetch, 30_000, PRODUCTS[product].label);
 
 export class Sync {
     private timer: NodeJS.Timeout | null = null;
 
-    constructor(private readonly store: Store, private readonly tokens: TokenFile, private readonly deviceLabel: string) {}
+    constructor(private readonly store: Store, private readonly tokens: TokenFile, private readonly deviceLabel: string, private readonly sent: SentFile = new SentFile(join(dirname(tokens.path), "sync-sent.json"))) {}
 
     start(): void {
         this.timer = setInterval(() => { if (this.store.workspace.sync?.autoSync) void this.syncNow(); }, SYNC_EVERY_MS);
@@ -73,6 +105,8 @@ export class Sync {
                 targets.push({ product, serverURL: c.baseURL, deviceID: hello.device.id, deviceName: hello.device.name, accountEmail: hello.user.email ?? null, lastSyncedAt: null, lastError: null, deletedEntryIDs: carriedDeletions(this.store.workspace.sync, product) });
             }
             this.tokens.save(trimmed);
+            // A computer paired again is a new device there: everything is sent once more.
+            this.sent.clear();
             const ok = this.store.change((w) => { w.sync = { targets, autoSync: true }; });
             if (!ok) { this.tokens.delete(); return false; }
             const first = targets[0];
@@ -91,10 +125,15 @@ export class Sync {
     disconnect(): void {
         const names = destinationLabel((this.store.workspace.sync?.targets ?? []).map((t) => t.product));
         this.tokens.delete();
+        this.sent.clear();
         if (this.store.change((w) => { w.sync = null; })) this.store.say(`Disconnected from ${names}. Nothing more leaves this computer; what was already synced stays in ${names}.`);
     }
 
-    /** Push everything each destination should know. Safe to repeat: both upsert on the app's ids. */
+    /**
+     * Push what each destination has not taken yet (src/shared/syncPlan.ts): only what changed, in small requests, each
+     * recorded as it lands. A request the destination cannot take is halved until the item at fault is alone; that item
+     * is set aside and named in the target's error while the rest goes through. Safe to repeat: both upsert on the app's ids.
+     */
     async syncNow(): Promise<void> {
         const state = this.store.workspace.sync;
         if (!state || this.store.syncing || this.store.loadFailed) return;
@@ -106,18 +145,50 @@ export class Sync {
         this.store.setSyncing(true);
         try {
             for (const target of state.targets) {
+                const ledger = this.sent.of(target);
+                const acknowledged: string[] = [];
+                const refused: string[] = [];
+                let why = "";
                 try {
                     const c = client(target.product, target.serverURL, token);
-                    const acknowledged: string[] = [];
-                    for (const batch of syncBatches(syncRequest(this.store.workspace, this.store.appVersion, undefined, target))) {
-                        await c.sync(batch);
-                        acknowledged.push(...batch.deleted_entry_ids);
-                    }
                     const now = Date.now();
-                    this.store.change((w) => markSynced(w, now, acknowledged, target.product));
+                    const queue: SyncRequest[] = syncPlan(syncRequest(this.store.workspace, this.store.appVersion, undefined, target), ledger, now);
+                    let requests = 0, landed = 0;
+                    // The rest goes at the next sync, a minute later: a run is short, so the window never sits "syncing".
+                    while (queue.length && requests < SYNC_REQUESTS_PER_RUN && Date.now() - now < SYNC_RUN_MS) {
+                        const body = queue.shift()!;
+                        requests += 1;
+                        try {
+                            await c.sync(body);
+                            recordSent(ledger, body, now);
+                            acknowledged.push(...body.deleted_entry_ids);
+                            landed += 1;
+                        } catch (err) {
+                            if (!divisible(err)) throw err;
+                            const two = halves(body);
+                            if (two) { queue.unshift(...two); continue; }
+                            // One item alone failed. That is the item's fault only if the destination is answering at all:
+                            // when nothing has landed this run and it does not even say hello, it is down, and nothing is set aside.
+                            if (!landed) { try { await c.hello(); landed += 1; } catch { throw err; } }
+                            const name = refuse(ledger, body, err instanceof Error ? err.message : String(err), now);
+                            // Not one item: only deletions, or nothing at all. Nothing to set aside, so the sync has failed.
+                            if (!name) throw err;
+                            refused.push(name);
+                            why = err instanceof Error ? err.message : String(err);
+                        }
+                    }
+                    const at = Date.now();
+                    this.store.change((w) => {
+                        markSynced(w, at, acknowledged, target.product);
+                        const t = w.sync?.targets.find((x) => x.product === target.product);
+                        if (t && refused.length) t.lastError = `Everything synced except ${refused[0]}${refused.length > 1 ? ` and ${refused.length - 1} more` : ""}. ${why} It is tried again in a few hours, or as soon as you change it.`;
+                    });
                 } catch (err) {
                     const message = err instanceof Error ? err.message : String(err);
-                    this.store.change((w) => { const t = w.sync?.targets.find((x) => x.product === target.product); if (t) t.lastError = message; });
+                    // What did land stays acknowledged, so a later sync does not send it again.
+                    this.store.change((w) => { const t = w.sync?.targets.find((x) => x.product === target.product); if (t) { t.deletedEntryIDs = t.deletedEntryIDs.filter((id) => !acknowledged.includes(id)); t.lastError = message; } });
+                } finally {
+                    this.sent.save();
                 }
             }
         } finally {

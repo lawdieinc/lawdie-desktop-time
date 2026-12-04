@@ -32,3 +32,139 @@ describe("TokenFile.load", () => {
         expect(new TokenFile(join(tmpdir(), "missing-token.bin")).load()).toBeNull();
     });
 });
+
+// 2026-12-04: a user's Kiwi sync failed for a week. Every sync sent every sitting and entry, and one request that
+// failed (too slow as kept entries piled up, or one item the server could not store) failed all of it every minute.
+import { afterEach } from "vitest";
+import { emptyWorkspace, keepStretch, type Activity, type Workspace } from "@shared/model";
+import { SentFile, Sync } from "./sync";
+import type { Store } from "./store";
+
+describe("Sync.syncNow", () => {
+    const T0 = Date.now() - 40 * 86_400_000;
+    const at = (minutes: number): string => new Date(T0 + minutes * 60_000).toISOString();
+    let w: Workspace;
+    let sent: SentFile;
+    let bodies: { activities: { id: string }[]; entries: { id: string; description: string }[]; deleted_entry_ids: string[] }[];
+    /** What the stand-in Kiwi answers a sync with: a status, or "timeout". */
+    let answer: (body: (typeof bodies)[number]) => number | "timeout";
+    let helloStatus = 200;
+
+    const build = (entries: number): void => {
+        w = emptyWorkspace();
+        w.sync = { targets: [{ product: "kiwi", serverURL: "https://kiwi.test", deviceID: "d1", deviceName: "Mac", accountEmail: null, lastSyncedAt: null, lastError: null, deletedEntryIDs: [] }], autoSync: true };
+        for (let n = 0; n < entries; n++) {
+            const a: Activity = { id: `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`, app: "Word", ownerID: "com.microsoft.Word", title: `Doc ${n}`, startedAt: at(n * 10), endedAt: at(n * 10 + 5), endedBy: "switched", disposition: "pending" };
+            w.activities.push(a);
+            keepStretch(w, [a.id], { description: `Entry ${n}`, projectID: null, matter: "Acme", billable: true }, Date.now());
+        }
+    };
+    const sync = (): Sync => {
+        const store = { get workspace() { return w; }, syncing: false, loadFailed: false, appVersion: "1.0.0", setSyncing() {}, change(fn: (x: Workspace) => void) { fn(w); return true; } } as unknown as Store;
+        return new Sync(store, { path: file, load: () => "ldt_token" } as unknown as TokenFile, "Mac", sent);
+    };
+
+    beforeEach(() => {
+        bodies = [];
+        answer = () => 200;
+        helloStatus = 200;
+        sent = new SentFile(join(mkdtempSync(join(tmpdir(), "sent-")), "sync-sent.json"));
+        vi.stubGlobal("fetch", vi.fn(async (url: string, init: { body?: string }) => {
+            if (String(url).endsWith("/hello")) return new Response(JSON.stringify({ ok: true, device: { id: "d1", name: "Mac" }, user: { email: null } }), { status: helloStatus });
+            const body = JSON.parse(init.body!) as (typeof bodies)[number];
+            bodies.push(body);
+            const status = answer(body);
+            if (status === "timeout") throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
+            return new Response(JSON.stringify({ ok: status === 200 }), { status });
+        }));
+    });
+    afterEach(() => vi.unstubAllGlobals());
+
+    it("sends everything once in small requests, then only what changes", async () => {
+        build(120);
+        const s = sync();
+        await s.syncNow();
+        expect(bodies.map((b) => [b.activities.length, b.entries.length])).toEqual([[120, 0], [0, 50], [0, 50], [0, 20]]);
+        expect(w.sync!.targets[0]).toMatchObject({ lastError: null });
+        expect(w.sync!.targets[0].lastSyncedAt).not.toBeNull();
+        bodies = [];
+        await s.syncNow();
+        expect(bodies.map((b) => [b.activities.length, b.entries.length])).toEqual([[0, 0]]);
+        w.entries[5].description = "Entry 5, corrected";
+        bodies = [];
+        await s.syncNow();
+        expect(bodies.map((b) => b.entries.map((e) => e.description))).toEqual([["Entry 5, corrected"]]);
+        // The ledger is on disk: a restart does not send everything again.
+        bodies = [];
+        sent = new SentFile(sent.path);
+        await sync().syncNow();
+        expect(bodies.map((b) => [b.activities.length, b.entries.length])).toEqual([[0, 0]]);
+    });
+
+    it("gets through a server too slow for a full request by halving it", async () => {
+        build(60);
+        answer = (b) => (b.entries.length > 20 ? "timeout" : 200);
+        await sync().syncNow();
+        expect(w.sync!.targets[0].lastError).toBeNull();
+        const landed = bodies.filter((b) => b.entries.length <= 20).flatMap((b) => b.entries.map((e) => e.id));
+        expect(new Set(landed).size).toBe(60);
+    });
+
+    it("sets aside the one entry the server cannot store, names it, and syncs the rest", async () => {
+        build(60);
+        answer = (b) => (b.entries.some((e) => e.description === "Entry 17") ? 500 : 200);
+        const s = sync();
+        await s.syncNow();
+        const ok = bodies.filter((b) => !b.entries.some((e) => e.description === "Entry 17")).flatMap((b) => b.entries.map((e) => e.id));
+        expect(new Set(ok).size).toBe(59);
+        expect(w.sync!.targets[0].lastError).toMatch(/^Everything synced except the entry “Entry 17” of .*unexpected status \(500\)/);
+        expect(w.sync!.targets[0].lastSyncedAt).not.toBeNull();
+        // Not asked again every minute.
+        bodies = [];
+        await s.syncNow();
+        expect(bodies.flatMap((b) => b.entries)).toEqual([]);
+    });
+
+    it("sets nothing aside when the server is down, and sends it all once it is back", async () => {
+        build(10);
+        answer = () => 502;
+        helloStatus = 502;
+        const s = sync();
+        await s.syncNow();
+        expect(w.sync!.targets[0].lastError).toMatch(/unexpected status \(502\)/);
+        expect(w.sync!.targets[0].lastSyncedAt).toBeNull();
+        answer = () => 200;
+        helloStatus = 200;
+        bodies = [];
+        await s.syncNow();
+        expect(w.sync!.targets[0].lastError).toBeNull();
+        expect(bodies.flatMap((b) => b.entries).length).toBe(10);
+        expect(bodies.flatMap((b) => b.activities).length).toBe(10);
+    });
+
+    it("stops at once on a token the server does not accept, or when the computer is offline", async () => {
+        build(60);
+        answer = () => 401;
+        await sync().syncNow();
+        expect(bodies).toHaveLength(1);
+        expect(w.sync!.targets[0].lastError).toMatch(/did not accept this token/);
+        bodies = [];
+        vi.stubGlobal("fetch", vi.fn(async () => { bodies.push({ activities: [], entries: [], deleted_entry_ids: [] }); throw new TypeError("fetch failed"); }));
+        await sync().syncNow();
+        expect(bodies).toHaveLength(1);
+        expect(w.sync!.targets[0].lastError).toMatch(/Could not reach Kiwi: fetch failed/);
+    });
+
+    it("keeps a deletion in the outbox until the server has taken it", async () => {
+        build(2);
+        w.sync!.targets[0].deletedEntryIDs = ["11111111-1111-4111-8111-111111111111"];
+        answer = () => 401;
+        const s = sync();
+        await s.syncNow();
+        expect(w.sync!.targets[0].deletedEntryIDs).toHaveLength(1);
+        answer = () => 200;
+        await s.syncNow();
+        expect(bodies.filter((b) => b.deleted_entry_ids.length).at(-1)?.deleted_entry_ids).toEqual(["11111111-1111-4111-8111-111111111111"]);
+        expect(w.sync!.targets[0].deletedEntryIDs).toEqual([]);
+    });
+});

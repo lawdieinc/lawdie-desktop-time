@@ -788,3 +788,17 @@ model calls "Personal" on no matter (Kiwi's prompt still offers it: `kiwi/backen
 from here). Time not for a client is dismissed, or kept as non-billable admin. Only what was already marked personal is left
 as it was: it still lists apart with "Not personal", is still never kept or synced (`isPersonal` stays for that), and goes
 when it is reviewed or expires, so nothing a person called private starts syncing because of an update.
+Same day, a user's Kiwi sync had failed for a week ("Kiwi sync failed"; the exact reason was never seen, and the user's file was
+not to hand, so the cause on that computer is **not confirmed**). What the code showed: every sync sent every sitting within
+retention and every entry ever kept, every minute, 500 a request, and one request that failed (past the 30 s limit as kept
+entries piled up, or one item the server could not store) failed the whole sync for good. Now (`src/shared/syncPlan.ts`, pure,
+`syncPlan.test.ts`; the loop in `src/main/sync.ts`, `sync.test.ts` against a stand-in server): a sync sends only what that
+destination has not taken as it is now (`SyncLedger`: item → fingerprint, in `sync-sent.json` beside the token, ids and hashes
+only, cleared at connect and disconnect; an item from the last week goes again once a day so the server can match it to a
+matter opened since), 200 sittings or 50 entries a request, at most 40 requests or 50 s a run, the rest a minute later. A
+request the server cannot take (timeout, 409, 413, 422, 500, 502, 504) is halved until one item is alone; that item is set
+aside for 6 hours or until it changes and named in the target's error ("Everything synced except the entry “…” of Dec 3"),
+while the rest goes through. Nothing is set aside when the server does not answer hello either (it is down), and a 401 or
+being offline stops at once as before. The wire contract is unchanged (both servers upsert on the app's ids and never read
+absence as deletion; read in Kiwi and the CRM, neither changed). The top bar shows the whole error as its tooltip.
+`syncBatches()` in model.ts is no longer called by the app.
