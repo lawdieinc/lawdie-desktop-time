@@ -17,8 +17,8 @@ describe("Murphy demo", () => {
         expect(w).toEqual(murphyWorkspace(MURPHY_DAY, "/demo/billing-logo.png"));
         expect(() => validate(w)).not.toThrow();
         expect(parseWorkspace(JSON.stringify(w))).toEqual(w);
-        expect(w.projects).toHaveLength(8);
-        expect(w.entries).toHaveLength(9);
+        expect(w.projects).toHaveLength(11);
+        expect(w.entries).toHaveLength(13);
         expect(w.activities).toHaveLength(17);
         expect(w.profile?.name).toBe("Daniel R. Ashworth");
         expect(w.billing?.firm.name).toBe("Murphy, Falcon & Murphy");
@@ -33,30 +33,49 @@ describe("Murphy demo", () => {
         }
         for (const a of w.activities.filter((a) => a.matter)) expect(murphyMatch(w, a.title!)?.name).toBe(a.matter);
         const unmatched = w.activities.filter((a) => !a.matter);
-        expect(unmatched).toHaveLength(2);
+        expect(unmatched).toHaveLength(1);
         expect(unmatched.every((a) => a.disposition === "pending" && !murphyMatch(w, a.title!))).toBe(true);
     });
 
-    it("carries no hourly rate or amount: contingency work shows hours and narratives only", () => {
+    it("bills the hospital system's defense work by the hour and shows contingency work as hours only", () => {
         const w = murphyWorkspace(MURPHY_DAY, "/demo/billing-logo.png");
         expect(w.profile?.rate).toBeUndefined();
-        expect(w.projects.every((p) => p.hourlyRate === 0)).toBe(true);
-        expect(w.entries.every((e) => e.hourlyRate === 0 && e.hours! > 0 && e.description.length > 0)).toBe(true);
+        const defense = new Set(w.projects.filter((p) => p.client === world.defense.client).map((p) => p.id));
+        expect(defense.size).toBe(3);
+        for (const p of w.projects) {
+            expect(p.hourlyRate).toBe(defense.has(p.id) ? world.defense.rate : 0);
+            expect(p.matterNumber!.startsWith("MFM-")).toBe(!defense.has(p.id));
+        }
+        // No name on the defense side is one the firm's plaintiff files use: it cannot be on both sides.
+        expect(world.matters.some((m) => m.name.includes("Magothy") || m.client.includes("Magothy"))).toBe(false);
+        for (const e of w.entries) {
+            expect(e.billable).toBe(defense.has(e.projectID!));
+            expect(e.hourlyRate).toBe(defense.has(e.projectID!) ? world.defense.rate : 0);
+            expect(e.hours! > 0 && e.description.length > 0).toBe(true);
+        }
+        const today = w.entries.filter((e) => murphyDay(Date.parse(e.startedAt)) === MURPHY_DAY);
+        const fees = today.reduce((sum, e) => sum + (e.billable ? e.hours! * e.hourlyRate : 0), 0);
+        expect(Math.round(today.filter((e) => e.billable).reduce((sum, e) => sum + e.hours!, 0) * 10) / 10).toBe(3.6);
+        expect(Math.round(fees)).toBe(1386);
     });
 
-    it("is one attorney's day of seven to eight hours with the hero matter in front", () => {
+    it("is one attorney's day of seven and a half to eight hours, about 60% of it hourly defense work", () => {
         const w = murphyWorkspace(MURPHY_DAY, "/demo/billing-logo.png");
         const today = w.activities.filter((a) => murphyDay(Date.parse(a.startedAt)) === MURPHY_DAY);
         expect(today).toHaveLength(MURPHY_TODAY.length);
         const hours = (rows: typeof today) => rows.reduce((sum, a) => sum + seconds(a), 0) / 3600;
-        expect(hours(today)).toBeGreaterThanOrEqual(7);
+        expect(hours(today)).toBeGreaterThanOrEqual(7.5);
         expect(hours(today)).toBeLessThanOrEqual(8);
+        const rate = (a: (typeof today)[number]) => w.projects.find((p) => p.id === a.projectID)?.hourlyRate ?? 0;
+        const share = hours(today.filter((a) => rate(a) > 0)) / hours(today.filter((a) => a.projectID));
+        expect(share).toBeGreaterThan(0.55);
+        expect(share).toBeLessThan(0.65);
         const hero = w.projects.find((p) => p.matterNumber === world.hero)!;
-        const byMatter = new Map<string, number>();
-        for (const a of today) if (a.projectID) byMatter.set(a.projectID, (byMatter.get(a.projectID) ?? 0) + seconds(a));
-        expect([...byMatter].sort((a, b) => b[1] - a[1])[0][0]).toBe(hero.id);
-        expect(new Set(today.map((a) => a.projectID).filter(Boolean)).size).toBe(4);
-        expect(today.filter((a) => a.title!.includes("NetDocuments"))).toHaveLength(2);
+        const plaintiff = new Map<string, number>();
+        for (const a of today) if (a.projectID && rate(a) === 0) plaintiff.set(a.projectID, (plaintiff.get(a.projectID) ?? 0) + seconds(a));
+        expect([...plaintiff].sort((a, b) => b[1] - a[1])[0][0]).toBe(hero.id);
+        expect(new Set(today.map((a) => a.projectID).filter(Boolean)).size).toBe(5);
+        expect(today.filter((a) => a.title!.includes("NetDocuments"))).toHaveLength(1);
     });
 
     it("uses Baltimore dates and weekday history on either side of daylight saving", () => {
@@ -84,7 +103,7 @@ describe("Murphy demo", () => {
     it("leaves matched work ready for the normal review and approve flow", () => {
         const w = murphyWorkspace(MURPHY_DAY, "/demo/billing-logo.png");
         const pending = w.activities.filter((a) => a.disposition === "pending" && a.matter);
-        expect(pending).toHaveLength(6);
+        expect(pending).toHaveLength(3);
         expect(inboxOf(w.activities)).toBeTruthy();
         // A review row is a matter's day: the sittings of one matter are approved together.
         const rows = [...new Set(pending.map((a) => a.projectID))].map((id) => pending.filter((a) => a.projectID === id).map((a) => a.id));
@@ -92,6 +111,10 @@ describe("Murphy demo", () => {
         const report = approveRows(w, rows, murphyTime(MURPHY_DAY, "23:59"));
         expect(report.skipped).toEqual([]);
         expect(pending.every((a) => a.disposition === "kept")).toBe(true);
+        // Approving the rest of the day never bills contingency time: it joins the matter's entry, which is not billable.
+        expect(w.entries.every((e) => e.billable === e.hourlyRate > 0)).toBe(true);
+        const fees = w.entries.filter((e) => murphyDay(Date.parse(e.startedAt)) === MURPHY_DAY).reduce((sum, e) => sum + (e.billable ? e.hours! * e.hourlyRate : 0), 0);
+        expect(Math.round(fees)).toBe(1848);
         expect(() => validate(w)).not.toThrow();
     });
 });

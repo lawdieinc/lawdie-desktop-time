@@ -78,5 +78,35 @@
       "type": "Lead paint poisoning",
       "archived": false
     }
-  ]
+  ],
+  "defense": {
+    "client": "Magothy Ridge Health System, Inc.",
+    "rate": 385,
+    "matters": [
+      {
+        "key": "okonkwo",
+        "number": "4170-0023",
+        "name": "Magothy Ridge adv. Okonkwo (Birth injury defense)",
+        "type": "Medical malpractice defense",
+        "stage": "Discovery",
+        "archived": false
+      },
+      {
+        "key": "brannigan",
+        "number": "4170-0031",
+        "name": "Magothy Ridge adv. Brannigan (Delayed diagnosis defense)",
+        "type": "Medical malpractice defense",
+        "stage": "Expert discovery",
+        "archived": false
+      },
+      {
+        "key": "delacroix",
+        "number": "4170-0038",
+        "name": "Magothy Ridge adv. Estate of Delacroix (Surgical defense)",
+        "type": "Medical malpractice defense",
+        "stage": "Trial preparation",
+        "archived": false
+      }
+    ]
+  }
 }
