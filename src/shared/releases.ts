@@ -49,7 +49,7 @@ export type Release = {
 
 export const RELEASES: readonly Release[] = [
     {
-        id: "0.18.12",
+        id: "0.18.13",
         date: "2026-12-04",
         title: "Non-billable admin, and matters your way",
         intro: "From a working session with a user: internal time now has its own place in the log that never reaches a bill, matters can be made and ordered the way you want, and time is kept strictly day by day.",

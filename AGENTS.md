@@ -818,3 +818,4 @@ has landed). Non-billable admin: Add to entry could reopen an admin entry as bil
 one, `mergeIntoEntry` and `foldInto` refuse one), and the sittings an admin entry was kept from still synced (`syncRequest`
 leaves them out). "Most used" counted a waiting sitting's span rather than its time.
 Same day: version 0.18.12 ships all of the above, with a What's new entry. Tests 400.
+Same day: 0.18.12's release build failed on two Add-to-entry tests whose sittings crossed midnight in UTC (the build servers' zone); nothing was published. The tests now stay on one day in any zone, and the release is 0.18.13 (the v0.18.12 tag stays on the failed commit). Before a release, run `TZ=UTC npm test`.

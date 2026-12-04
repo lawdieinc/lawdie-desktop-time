@@ -96,7 +96,7 @@ describe("new time on work already kept", () => {
         const first = activity({ id: "first", matter: "Whitfield", startedAt: iso(0), endedAt: iso(H) });
         w.activities.push(first);
         const entry = keepActivity(w, first.id, { description: "Motion to dismiss", projectID: null, matter: "Whitfield", billable: true }, at(H + 1));
-        const later = activity({ id: "later", matter: "whitfield", startedAt: iso(5 * H), endedAt: iso(6 * H) });
+        const later = activity({ id: "later", matter: "whitfield", startedAt: iso(2 * H), endedAt: iso(3 * H) }); // the same day in UTC too, where the release is built
         w.activities.push(later);
         return { w, entry, later };
     }
@@ -125,7 +125,7 @@ describe("new time on work already kept", () => {
         const { w, entry, later } = kept();
         expect(keptMatch(w, [later.id])?.id).toBe(entry.id);
         const late = activity({ matter: "Whitfield", startedAt: iso(H + 24 * H + 60), endedAt: iso(26 * H) });
-        const other = activity({ matter: "Acme", startedAt: iso(5 * H), endedAt: iso(6 * H) });
+        const other = activity({ matter: "Acme", startedAt: iso(2 * H), endedAt: iso(3 * H) });
         w.activities.push(late, other);
         expect(keptMatch(w, [late.id])).toBeNull();
         expect(keptMatch(w, [other.id])).toBeNull();
