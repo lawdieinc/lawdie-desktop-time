@@ -49,6 +49,19 @@ export type Release = {
 
 export const RELEASES: readonly Release[] = [
     {
+        id: "0.18.12",
+        date: "2026-12-04",
+        title: "Non-billable admin, and matters your way",
+        intro: "From a working session with a user: internal time now has its own place in the log that never reaches a bill, matters can be made and ordered the way you want, and time is kept strictly day by day.",
+        items: [
+            { icon: "shield", title: "Non-billable admin", description: "A row's Non-billable admin button keeps internal time in your log, never billed, exported or synced.", more: "Internal conversations and routine admin are not a client's time, but you may still want them on record. The Non-billable admin button on a row in To review keeps it as an entry marked that way: it shows in its own group on the Time page and in Kept, counts in your tracked hours, and is never on a CSV export, a time sheet, an invoice or a sync. It takes the place of the Personal button; time that is not work at all is dismissed. Work you do for the firm that the firm bills is still an ordinary matter.", route: "activity" },
+            { icon: "matter", title: "New matter, and your order", description: "Matters has New matter, and lists matters most recent, A–Z or most used. The Matter menu follows.", more: "You can now make a matter on the Matters page before any time is kept on it, with its client, rate and number, and it is in every row's Matter menu straight away. Matters are listed in the order you pick, most recent, A–Z or most used, and the Matter menu uses the same order; change it from either place.", route: "matters" },
+            { icon: "clock", title: "Day by day, never across days", description: "Add to entry is only offered for an entry of the same day. Yesterday's entry stays yesterday's.", more: "Add to entry used to offer any entry on the matter from the last 24 hours, so this morning's time could be merged into last night's entry. An entry is now one day's time: the question is asked only within the same day, and time already merged across days comes back as one row per day." },
+            { icon: "sparkle", title: "Approve into an entry as it reads", description: "Time joining an entry you already kept that day no longer needs a description of its own.", more: "When a row is going to merge into an entry kept that day on the same matter, Approve no longer stops to ask for a description: the hours are added and the entry's description stands. Add one in the Edit sheet if you want it joined on. Also fixed: the Matter menu's first result is no longer covered by a tooltip while you type." },
+            { icon: "compass", title: "Sync that gets through", description: "Sync sends only what changed, and one entry Kiwi cannot take no longer holds back the rest.", more: "Sync used to send everything every minute, and one slow or refused request failed all of it. It now sends only what changed, in small pieces; if the server cannot take one entry, that entry is set aside and named under Settings → Sync while everything else goes through. Summaries, matter names and descriptions also keep arriving when you have a long backlog to review." },
+        ],
+    },
+    {
         id: "0.18.8",
         date: "2026-11-21",
         title: "One entry per matter, per day",

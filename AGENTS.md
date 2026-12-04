@@ -817,3 +817,4 @@ when the sitting landed, so Kiwi never filed it on the sitting's matter (an entr
 has landed). Non-billable admin: Add to entry could reopen an admin entry as billable matter time (`keptMatch` never offers
 one, `mergeIntoEntry` and `foldInto` refuse one), and the sittings an admin entry was kept from still synced (`syncRequest`
 leaves them out). "Most used" counted a waiting sitting's span rather than its time.
+Same day: version 0.18.12 ships all of the above, with a What's new entry. Tests 400.
