@@ -71,6 +71,8 @@ export type TimeEntry = {
     endedAt: string;
     billable: boolean;
     hourlyRate: number;
+    /** Non-billable admin (`ADMIN`): internal time kept in the log, on no matter, never billed, exported or synced. */
+    admin?: boolean;
     /** manual | timer | desktop | timer-idle | timer-suspended | timer-recovered */
     source: string;
     activityID: string | null;
@@ -615,6 +617,11 @@ export function stopTimer(w: Workspace, at: number, source = "timer"): void {
 // ---------------------------------------------------------------------------
 
 export function saveEntry(w: Workspace, entry: TimeEntry, now: number): void {
+    // Non-billable admin is on no matter and never billed. Put on a matter in its Edit sheet, it is ordinary time from then on.
+    if (entry.admin) {
+        if (entry.projectID) delete entry.admin;
+        else { entry.billable = false; entry.hourlyRate = 0; delete entry.taskCode; delete entry.activityCode; }
+    }
     if (!entry.description.trim()) throw new WorkspaceError("Add a description.");
     const start = ms(entry.startedAt), end = ms(entry.endedAt);
     if (!(end > start) || end > now + 1000) throw new WorkspaceError("The end must be after the start and cannot be in the future.");
@@ -651,6 +658,8 @@ export type KeepInput = {
     billable: boolean;
     /** The matter, by name, when projectID is null: the project of that name, made if there is none. */
     matter?: string | null;
+    /** Keep as non-billable admin (`ADMIN`): on no matter, not billable, no rate or codes whatever else is given. */
+    admin?: boolean;
     /** The description is the AI draft as offered, unedited. */
     drafted?: DraftSource;
     /** The span the person settled on before keeping, when they changed it. */
@@ -797,12 +806,14 @@ export function keepStretch(w: Workspace, activityIDs: string[], input: KeepInpu
         if (!kept.length) throw new WorkspaceError("No captured time falls inside this reviewed task.");
         span = { startedAt: kept[0].startedAt, endedAt: kept[kept.length - 1].endedAt, sittings: kept };
     }
-    const matter = input.matter?.trim().slice(0, MATTER_MAX) || null;
+    // Non-billable admin, by the row's button or by its name typed as the matter: kept on no matter.
+    const admin = input.admin === true || isAdmin(input.matter);
+    const matter = admin ? null : input.matter?.trim().slice(0, MATTER_MAX) || null;
     if (isPersonal(matter)) throw new WorkspaceError("Personal time is not kept. Choose a matter, or dismiss it.");
-    const identities = [...new Set((picked as Activity[]).filter((a) => a.matter === matter && a.kiwiProjectID).map((a) => a.kiwiProjectID!))];
+    const identities = admin ? [] : [...new Set((picked as Activity[]).filter((a) => a.matter === matter && a.kiwiProjectID).map((a) => a.kiwiProjectID!))];
     if (identities.length > 1 && !input.projectID) throw new WorkspaceError("Choose one matter; these activities belong to different Kiwi matters.");
     const linked = identities.length === 1 ? w.projects.find((p) => p.kiwiProjectID === identities[0] && p.kiwiAccount === w.feed?.account) : undefined;
-    const projectID = input.projectID ?? linked?.id ?? (matter ? projectNamed(w, matter).id : null);
+    const projectID = admin ? null : input.projectID ?? linked?.id ?? (matter ? projectNamed(w, matter).id : null);
     const chosen = project(w, projectID);
     if (chosen && identities.length === 1 && !input.projectID) {
         if (chosen.kiwiProjectID && chosen.kiwiProjectID !== identities[0]) throw new WorkspaceError("These are different Kiwi matters. Choose the correct matter before keeping.");
@@ -820,6 +831,7 @@ export function keepStretch(w: Workspace, activityIDs: string[], input: KeepInpu
     const entry: TimeEntry = {
         id: uuid(), description, projectID, ...span,
         billable: input.billable, hourlyRate: input.hourlyRate ?? project(w, projectID)?.hourlyRate ?? 0, source: "desktop", activityID: ids[0],
+        ...(admin ? { admin: true } : {}),
         ...(ids.length > 1 ? { activityIDs: ids } : {}),
         ...(sourceRefs.length ? { sourceRefs } : {}),
         ...(input.drafted ? { drafted: input.drafted } : {}),
@@ -969,6 +981,16 @@ export const PERSONAL = "Personal";
 export const MANUAL_OWNER_ID = "manual";
 export const MANUAL_APP = "Added by you";
 export const isPersonal = (matter: string | null | undefined): boolean => !!matter && matter.trim().toLowerCase() === PERSONAL.toLowerCase();
+/**
+ * Non-billable admin (2026-12-04, a user's "the system can't tell non-billable admin from firm-billable admin"): internal
+ * conversations and routine admin. Not a matter: a row's button keeps the time as an entry marked `admin`, on no matter,
+ * not billable, which stays in the log and is never on an export, a time sheet, an invoice or a sync. Work for the firm
+ * that is billed to the firm is an ordinary matter. The name is reserved, as Personal's is.
+ */
+export const ADMIN = "Non-billable admin";
+export const isAdmin = (matter: string | null | undefined): boolean => !!matter && matter.trim().toLowerCase() === ADMIN.toLowerCase();
+const ADMIN_NOT_A_MATTER = "Non-billable admin is not a matter. Keep time as admin with a row's Non-billable admin button.";
+const PERSONAL_NOT_A_MATTER = "Personal is not a matter. Mark time personal from a row's Matter menu.";
 
 /** The project a matter name stands for: an open one of that name (any case), else a new one. */
 export function projectNamed(w: Workspace, name: string): Project {
@@ -1011,7 +1033,8 @@ const linesValid = (lines: unknown): boolean => lines == null || (Array.isArray(
 export function addProject(w: Workspace, input: { name: string; client?: string; hourlyRate?: number; matterNumber?: string }, now: number): Project {
     const name = String(input.name ?? "").trim().slice(0, MATTER_MAX);
     if (!name) throw new WorkspaceError("Give the matter a name.");
-    if (isPersonal(name)) throw new WorkspaceError("Personal is not a matter. Mark time personal with a row's Personal button.");
+    if (isPersonal(name)) throw new WorkspaceError(PERSONAL_NOT_A_MATTER);
+    if (isAdmin(name)) throw new WorkspaceError(ADMIN_NOT_A_MATTER);
     if (w.projects.some((x) => !x.archived && x.name.trim().toLowerCase() === name.toLowerCase())) throw new WorkspaceError(`There is already a matter called “${name}”.`);
     const rate = input.hourlyRate ?? 0;
     if (!Number.isFinite(rate) || rate < 0) throw new WorkspaceError("Enter a valid hourly rate.");
@@ -1027,7 +1050,8 @@ export function updateProject(w: Workspace, id: string, change: ProjectChange): 
     if (change.name !== undefined) {
         const name = change.name.trim().slice(0, MATTER_MAX);
         if (!name) throw new WorkspaceError("Give the matter a name.");
-        if (isPersonal(name)) throw new WorkspaceError("Personal is not a matter. Mark time personal with a row's Personal button.");
+        if (isPersonal(name)) throw new WorkspaceError(PERSONAL_NOT_A_MATTER);
+        if (isAdmin(name)) throw new WorkspaceError(ADMIN_NOT_A_MATTER);
         if (w.projects.some((x) => x.id !== id && !x.archived && x.name.trim().toLowerCase() === name.toLowerCase())) throw new WorkspaceError(`There is already a matter called “${name}”. Merge them instead.`);
         if (name !== p.name) renameMatter(w, p.name, name);
         p.name = name;
@@ -1128,6 +1152,7 @@ export function renameMatterNamed(w: Workspace, from: string, to: string): strin
     const name = to.trim().slice(0, MATTER_MAX);
     if (!name) throw new WorkspaceError("Give the matter a name.");
     if (isPersonal(from)) throw new WorkspaceError("Personal is not renamed. Use “Not personal” on an item instead.");
+    if (isAdmin(name)) throw new WorkspaceError(ADMIN_NOT_A_MATTER);
     const key = from.trim().toLowerCase();
     // Typing "Personal" as a row's matter is the Personal button: its time waiting for review becomes personal.
     // The matter itself, and anything kept on it, stays.
@@ -1275,6 +1300,7 @@ export function keepSeparate(w: Workspace, activityIDs: readonly string[], entry
 /** The person names (or clears) the matter of pending activities. */
 export function setMatter(w: Workspace, ids: string[], matter: string | null): void {
     const given = matter?.trim().slice(0, MATTER_MAX) || null;
+    if (isAdmin(given)) throw new WorkspaceError(ADMIN_NOT_A_MATTER);
     const name = isPersonal(given) ? PERSONAL : given;
     for (const a of w.activities) if (ids.includes(a.id) && a.disposition === "pending") { a.matter = name; a.matterBy = "person"; delete a.kiwiProjectID; delete a.projectID; }
 }
@@ -1699,7 +1725,7 @@ export type SyncRequest = {
 
 /** Everything a destination should know: closed segments within retention (personal ones never), every kept entry, the deletions it has not acknowledged. */
 /** An entry the destinations hear about: no status, or a draft (what an invoice also bills). */
-export const syncableEntry = (e: Pick<TimeEntry, "status">): boolean => !e.status || e.status === "draft";
+export const syncableEntry = (e: Pick<TimeEntry, "status" | "admin">): boolean => !e.admin && (!e.status || e.status === "draft");
 
 export function syncRequest(w: Workspace, appVersion: string, timeZone: string | null = localTimeZone(), target: SyncTarget | null = w.sync?.targets[0] ?? null): SyncRequest {
     return {
@@ -1804,7 +1830,7 @@ export function validate(w: Workspace): Workspace {
         new Set(w.activities.map((a) => a.id)).size === w.activities.length &&
         w.projects.every((x) => Number.isFinite(x.hourlyRate) && x.hourlyRate >= 0 && (x.createdAt == null || validIso(x.createdAt)) && insightValid(x.insight) && linesValid(x.billTo) && (x.codeSet == null || CODE_SETS.has(x.codeSet))) &&
         billingValid(w.billing) && invoicesValid(w.invoices) &&
-        w.entries.every((e) => validIso(e.startedAt) && validIso(e.endedAt) && ms(e.endedAt) > ms(e.startedAt) && Number.isFinite(e.hourlyRate) && e.hourlyRate >= 0 && (e.sittings == null || (Array.isArray(e.sittings) && sittingsValid(e))) && (e.activityIDs == null || Array.isArray(e.activityIDs)) && (e.drafted == null || DRAFT_SOURCES.has(e.drafted)) && shotsValid(e.screenshots, SCREENSHOTS_MAX * 20) && (e.hours == null || (Number.isFinite(e.hours) && e.hours >= 0 && e.hours <= 24))) &&
+        w.entries.every((e) => (e.admin == null || typeof e.admin === "boolean") && validIso(e.startedAt) && validIso(e.endedAt) && ms(e.endedAt) > ms(e.startedAt) && Number.isFinite(e.hourlyRate) && e.hourlyRate >= 0 && (e.sittings == null || (Array.isArray(e.sittings) && sittingsValid(e))) && (e.activityIDs == null || Array.isArray(e.activityIDs)) && (e.drafted == null || DRAFT_SOURCES.has(e.drafted)) && shotsValid(e.screenshots, SCREENSHOTS_MAX * 20) && (e.hours == null || (Number.isFinite(e.hours) && e.hours >= 0 && e.hours <= 24))) &&
         (w.rulebooks == null || (Array.isArray(w.rulebooks) && w.rulebooks.every((r) => r && typeof r.clientId === "string" && Array.isArray(r.rules)))) &&
         w.activities.every((a) => validIso(a.startedAt) && validIso(a.endedAt) && ms(a.endedAt) >= ms(a.startedAt) && DISPOSITIONS.has(a.disposition) && (a.reviewedAt == null || validIso(a.reviewedAt)) && (a.matter == null || (typeof a.matter === "string" && a.matter.length <= MATTER_MAX)) && (a.matterBy == null || a.matterBy === "ai" || a.matterBy === "person") && (a.timeEdited == null || a.timeEdited === true) && (a.billHours == null || (Number.isFinite(a.billHours) && a.billHours > 0 && a.billHours <= 24)) && draftValid(a.draft) && summaryValid(a.summary) && (a.mergeKey == null || typeof a.mergeKey === "string") && (a.separateFrom == null || (Array.isArray(a.separateFrom) && a.separateFrom.length <= 20)) && (a.description == null || (typeof a.description === "string" && a.description.length <= DRAFT_MAX)) && (a.screenText == null || (typeof a.screenText === "string" && a.screenText.length <= SCREEN_TEXT_MAX)) && shotsValid(a.screenshots, SCREENSHOTS_MAX) && (a.endedTo == null || typeof a.endedTo === "string") && (a.idle == null || (Array.isArray(a.idle) && a.idle.every((i) => validIso(i.startedAt) && validIso(i.endedAt)))) && (a.document == null || (typeof a.document.name === "string" && a.document.name.length > 0 && (a.document.excerpt ?? "").length <= EXCERPT_MAX))) &&
         (!w.timer || (validIso(w.timer.startedAt) && validIso(w.timer.lastHeartbeat) && ms(w.timer.lastHeartbeat) >= ms(w.timer.startedAt))) &&

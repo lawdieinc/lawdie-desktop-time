@@ -25,7 +25,7 @@ import { LOGO_MIN_PX, logoCandidates, siteURL } from "@shared/logo";
 import { addRulebook, removeClientRule, removeRulebook, saveClientRule, updateRulebook, type ClientRuleInput, type RulebookInput } from "@shared/clientRulebooks";
 import { recordRejection, type RejectionInput } from "@shared/rejection";
 import { demoNow } from "@shared/demo";
-import { APPROVE_MAX_ROWS, approveRows, keepOrMerge, type ApproveReport } from "@shared/keep";
+import { APPROVE_MAX_ROWS, approveRows, keepAdmin, keepOrMerge, type ApproveReport } from "@shared/keep";
 import type { AppState } from "@shared/state";
 import { entriesCsv } from "@shared/export";
 import { Capture } from "./capture";
@@ -255,6 +255,12 @@ app.whenReady().then(() => {
         return ok;
     });
     // Kept, or merged into the entry kept the same day on that matter (`keepOrMerge`, as Approve does).
+    // A row kept as non-billable admin: the billed hours it came to, or null when it was refused.
+    ipcMain.handle("keepAdmin", (_e, ids: string[]) => {
+        let hours: number | null = null;
+        const ok = store.change((w) => { hours = keepAdmin(w, (Array.isArray(ids) ? ids : []).map(String), clock()).hours; });
+        return ok ? hours : null;
+    });
     ipcMain.handle("keepActivity", (_e, ids: string | string[], input: KeepInput) => store.change((w) => { keepOrMerge(w, Array.isArray(ids) ? ids : [ids], input, clock()); }));
     ipcMain.handle("keepLines", (_e, lines: KeepLine[]) => store.change((w) => { keepLines(w, Array.isArray(lines) ? lines : [], clock()); }));
     // Approve: the window sends only the rows' activity ids; what each becomes is worked out here, from the workspace as it is now.

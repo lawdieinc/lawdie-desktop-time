@@ -55,6 +55,7 @@ export const api = {
     suggestMatters: (fromButton = false): Promise<void> => ipcRenderer.invoke("suggestMatters", fromButton),
     /** A matter's name, client or rate; the rate applies to time kept from now on. */
     updateProject: (id: string, change: ProjectChange): Promise<boolean> => ipcRenderer.invoke("updateProject", id, change),
+    keepAdmin: (ids: string[]): Promise<number | null> => ipcRenderer.invoke("keepAdmin", ids),
     addProject: (input: { name: string; client?: string; hourlyRate?: number; matterNumber?: string }): Promise<string | null> => ipcRenderer.invoke("addProject", input),
     mergeProjects: (fromID: string, intoID: string): Promise<boolean> => ipcRenderer.invoke("mergeProjects", fromID, intoID),
     archiveProject: (id: string, archived: boolean): Promise<boolean> => ipcRenderer.invoke("archiveProject", id, archived),

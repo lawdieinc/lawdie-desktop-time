@@ -12,7 +12,7 @@
 
 import { duration, spanLabel } from "./format";
 import { callApp } from "./calls";
-import { DRAFT_MAX, INSIGHT_MAX, MANUAL_OWNER_ID, MATTER_MAX, NOISE_SECONDS, PERSONAL, endedText, idleSeconds, intervals, isMail, isPersonal, project, seconds as entrySeconds, stretchesOf, type Activity, type Draft, type Preferences, type Stretch, type Workspace } from "./model";
+import { DRAFT_MAX, INSIGHT_MAX, MANUAL_OWNER_ID, MATTER_MAX, NOISE_SECONDS, PERSONAL, isAdmin, endedText, idleSeconds, intervals, isMail, isPersonal, project, seconds as entrySeconds, stretchesOf, type Activity, type Draft, type Preferences, type Stretch, type Workspace } from "./model";
 
 /** Activities per request (Kiwi's limit); the rest wait for the next round. */
 export const MATTER_BATCH = 150;
@@ -97,7 +97,8 @@ export function applyMatters(w: Workspace, askedIDs: string[], answer: unknown):
     for (const a of w.activities) {
         if (!asked.has(a.id) || a.matterBy === "person" || a.kiwiProjectID || a.disposition !== "pending") continue;
         const name = given.get(a.id) ?? null;
-        a.matter = name ? (isPersonal(name) ? PERSONAL : canonical.get(name.toLowerCase()) ?? name) : null;
+        // Non-billable admin is the person's call, by its button: the model never puts time there (not offered yet, 2026-12-04).
+        a.matter = name && !isAdmin(name) ? (isPersonal(name) ? PERSONAL : canonical.get(name.toLowerCase()) ?? name) : null;
         a.matterBy = "ai";
         // The name of a Kiwi matter carries its id, so the row joins imported time on that
         // matter and a keep links the project (the prompt offers Kiwi's matters first).

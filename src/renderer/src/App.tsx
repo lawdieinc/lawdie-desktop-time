@@ -3,7 +3,7 @@ import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffec
 import { createSharer, type AppState } from "@shared/state";
 import type { SittingSummary } from "@shared/model";
 import { importedRemaining } from "@shared/feed";
-import { IDLE_FLAG_SECONDS, MATTER_MAX, NOISE_SECONDS, existingMatter, isPersonal, descriptionOf, keptMatch, sameDayEntry, endedText, idleSeconds, PERSONAL, SCREEN_TEXT_MAX, TEXT_SIZES, screenshotTime, STRETCH_GAP_MS, intervals, seconds as entrySeconds, secondsWithin, type Activity, type DraftSource, type Interval, type PrivateStretch, type ClientRulebook, type KeepInput, type Project, type Stretch, type TimeEntry, type Workspace } from "@shared/model";
+import { IDLE_FLAG_SECONDS, MATTER_MAX, NOISE_SECONDS, existingMatter, isPersonal, ADMIN, descriptionOf, keptMatch, sameDayEntry, endedText, idleSeconds, PERSONAL, SCREEN_TEXT_MAX, TEXT_SIZES, screenshotTime, STRETCH_GAP_MS, intervals, seconds as entrySeconds, secondsWithin, type Activity, type DraftSource, type Interval, type PrivateStretch, type ClientRulebook, type KeepInput, type Project, type Stretch, type TimeEntry, type Workspace } from "@shared/model";
 import { captureHint, describeItem, inboxOf, knownMatters, matterStretch, sittingLine, toReview, type MatterGroup } from "@shared/matters";
 import { MATTER_ORDERS, matterOrderOf, matterUse, orderMatters, type MatterOrder } from "@shared/matterOrder";
 import { DESTINATION_LABELS, PRODUCTS, destinationLabel, pairHint, productsFor, type Destination, type Product } from "@shared/kiwi";
@@ -362,10 +362,10 @@ function Today({ w, now, onRules, tutorial = false, focus = null, onFocused = ()
                         )}
                         {matterGroups(w, list).map((g) => (
                             <section className="entry-group" key={g.key}>
-                                <GroupHead title={g.project?.name ?? "No matter yet"}
-                                    tip={g.project ? (g.project.client ? `Billed to ${g.project.client.replace(/\.?$/, ".")}` : "No client is set for this matter.") : "Time Lawdie could not put on a matter. It is not billed until it has one."}
+                                <GroupHead title={groupTitle(g)}
+                                    tip={g.admin ? ADMIN_GROUP_TIP : g.project ? (g.project.client ? `Billed to ${g.project.client.replace(/\.?$/, ".")}` : "No client is set for this matter.") : "Time Lawdie could not put on a matter. It is not billed until it has one."}
                                     total={hr(sumHours(g.entries, start, end))}
-                                    totalTip={g.project ? billedTip(allBill, g.entries) : "Not billed until it has a matter."} project={g.project} />
+                                    totalTip={g.admin ? "Never billed." : g.project ? billedTip(allBill, g.entries) : "Not billed until it has a matter."} project={g.project} />
                                 {g.entries.map((e) => <EntryRow key={e.id} entry={e} w={w} lines={lines?.get(e.id)} book={dayBill.book} onRules={onRules} />)}
                             </section>
                         ))}
@@ -399,14 +399,15 @@ function EntryRow({ entry, w, lines, book = null, onRules = () => undefined }: {
             <span className="bar" />
             <div className="grow">
                 {narrative ? <NarrativeEntry entry={entry} w={w} draft={draft} setDraft={setDraft} onDetails={() => setEditing(true)} meta={meta} override={inlineNarrative(lines, book)} after={changes} />
-                    : <><div className="small strong">{entry.description} <AiTag source={entry.drafted} status={entry.status} />{entry.billable === false && <span className="quiet-tag" title="Kept with the day's time. It is not billed to the client.">Not billable</span>}</div>{meta}{changes}</>}
+                    : <><div className="small strong">{entry.description} <AiTag source={entry.drafted} status={entry.status} />{entry.admin ? <span className="quiet-tag" title="Internal and admin time. It stays in your log and is never billed, exported or synced.">Non-billable admin</span> : entry.billable === false && <span className="quiet-tag" title="Kept with the day's time. It is not billed to the client.">Not billable</span>}</div>{meta}{changes}</>}
                 <Shots names={entry.screenshots} />
             </div>
             {entry.status === "suggested" && <button type="button" className="fix" title={SUGGESTED_TIP} onClick={() => void window.lawdie.editEntry(entry.id, { confirm: true })}>Confirm</button>}
             {entry.status === "flagged" && <button type="button" className="fix" title={flaggedTip(entry)} onClick={() => setEditing(true)}>{entry.projectID ? "Fix and confirm" : "Assign and edit"}</button>}
             <HoursEdit hours={entryHours(entry)} title={`${timeBlock(entry)}.`} onSave={(h) => { if (h !== null) void window.lawdie.editEntry(entry.id, { hours: h }); }} />
             {/* Under a client's rules the narrative as billed, each line of a split entry on its own line; else the entry as kept. */}
-            <CopyButton icon className="quiet icon-btn" text={lines?.length ? lines.map((l) => l.narrative).join("\n") : entry.description} what="this entry's narrative" />
+            {/* Non-billable admin has no Copy: it is never pasted into a time system. */}
+            {!entry.admin && <CopyButton icon className="quiet icon-btn" text={lines?.length ? lines.map((l) => l.narrative).join("\n") : entry.description} what="this entry's narrative" />}
             <button type="button" className="quiet icon-btn edit" disabled={draft !== null} aria-label="Edit" title={inline ? "Edit this narrative here, in the row." : "Edit: change this entry's narrative, matter, hours, codes or rate."} onClick={() => (inline ? setDraft(entry.description) : setEditing(true))}><Icon name="edit" /></button>
             <button type="button" className="quiet icon-btn delete" aria-label="Delete entry" title="Delete this entry; its activity goes back to review." onClick={() => { if (confirm(`Delete “${entry.description}”?`)) void window.lawdie.deleteEntry(entry.id); }}><Icon name="trash" /></button>
             {editing && <EditSheet w={w} entry={entry} onClose={() => setEditing(false)} />}
@@ -416,16 +417,22 @@ function EntryRow({ entry, w, lines, book = null, onRules = () => undefined }: {
 
 /** A day's entries by matter, in the list's order: each matter in the order its newest entry appears, then
  *  "No matter yet". Inside a group the entries keep their order. */
-function matterGroups(w: Workspace, list: readonly TimeEntry[]): { key: string; project: Project | null; entries: TimeEntry[] }[] {
-    const groups = new Map<string, { key: string; project: Project | null; entries: TimeEntry[] }>();
+function matterGroups(w: Workspace, list: readonly TimeEntry[]): EntryGroup[] {
+    const groups = new Map<string, EntryGroup>();
     for (const e of list) {
         const project = w.projects.find((p) => p.id === e.projectID) ?? null;
-        const key = project?.id ?? "none";
-        if (!groups.has(key)) groups.set(key, { key, project, entries: [] });
+        const key = project?.id ?? (e.admin ? "admin" : "none");
+        if (!groups.has(key)) groups.set(key, { key, project, admin: key === "admin", entries: [] });
         groups.get(key)!.entries.push(e);
     }
-    return [...groups.values()].sort((a, b) => Number(!a.project) - Number(!b.project));
+    // Matters first, then time on no matter, then non-billable admin.
+    const rank = (g: EntryGroup): number => (g.project ? 0 : g.admin ? 2 : 1);
+    return [...groups.values()].sort((a, b) => rank(a) - rank(b));
 }
+type EntryGroup = { key: string; project: Project | null; /** Non-billable admin: its own heading, never billed. */ admin: boolean; entries: TimeEntry[] };
+/** A group's heading: the matter, "No matter yet", or "Non-billable admin". */
+const groupTitle = (g: EntryGroup): string => g.project?.name ?? (g.admin ? ADMIN : "No matter yet");
+const ADMIN_GROUP_TIP = "Internal and admin time. It stays in your log and is never billed, exported or synced.";
 
 /** Kept entries by the day they started, in the list's order (the Kept tab, like the Time page). */
 function keptByDay(list: readonly TimeEntry[]): [string, TimeEntry[]][] {
@@ -646,9 +653,9 @@ function ActivityScreen({ w, state, tutorial = null, focus = null, onFocused = (
                             </div>
                             {matterGroups(w, list).map((g) => (
                                 <section className="entry-group" key={g.key}>
-                                    <GroupHead title={g.project?.name ?? "No matter yet"}
-                                        tip={g.project ? (g.project.client ? `Billed to ${g.project.client.replace(/\.?$/, ".")}` : "No client is set for this matter.") : "Time Lawdie could not put on a matter. It is not billed until it has one."}
-                                        total={hr(sumHours(g.entries))} totalTip={g.project ? "The hours kept on this matter this day." : "Not billed until it has a matter."} project={g.project} />
+                                    <GroupHead title={groupTitle(g)}
+                                        tip={g.admin ? ADMIN_GROUP_TIP : g.project ? (g.project.client ? `Billed to ${g.project.client.replace(/\.?$/, ".")}` : "No client is set for this matter.") : "Time Lawdie could not put on a matter. It is not billed until it has one."}
+                                        total={hr(sumHours(g.entries))} totalTip={g.admin ? "Never billed." : g.project ? "The hours kept on this matter this day." : "Not billed until it has a matter."} project={g.project} />
                                     {g.entries.map((e) => {
                                     const spans = intervals(e);
                                     const first = byID.get(e.activityID as string);
@@ -660,13 +667,13 @@ function ActivityScreen({ w, state, tutorial = null, focus = null, onFocused = (
                                                     <div className="small strong">{e.description} <AiTag source={e.drafted} /></div>
                                                     <Shots names={e.screenshots} />
                                                     <div className="muted tiny meta">
-                                                        <span>{first ? `${first.app} · ` : ""}{clock(e.startedAt)}–{clock(e.endedAt)}{e.billable ? " · billable" : " · not billable"}</span>
+                                                        <span>{first ? `${first.app} · ` : ""}{clock(e.startedAt)}–{clock(e.endedAt)}{e.admin ? " · non-billable admin, never billed" : e.billable ? " · billable" : " · not billable"}</span>
                                                         {spans.length > 1 && <SittingsToggle label={`${spans.length} sittings`} open={!!open[e.id]} onClick={() => toggle(e.id)} />}
                                                     </div>
                                                 </div>
                                                 <HoursEdit hours={entryHours(e)} title={`${timeBlock(e)}.`} onSave={(h) => { if (h !== null) void window.lawdie.editEntry(e.id, { hours: h }); }} />
                                                 <span className="muted small status kept">Kept</span>
-                                                <CopyButton icon className="quiet icon-btn" text={e.description} what="this entry's narrative" />
+                                                {!e.admin && <CopyButton icon className="quiet icon-btn" text={e.description} what="this entry's narrative" />}
                                                 <button type="button" className="quiet icon-btn delete" aria-label="Delete entry" title="Delete this entry. Its sittings go back to review." onClick={() => { if (confirm(`Delete “${e.description}”? Its sittings go back to review.`)) void window.lawdie.deleteEntry(e.id); }}><Icon name="trash" /></button>
                                             </div>
                                             {open[e.id] && spans.length > 1 && <Sittings items={spans} />}
@@ -817,13 +824,27 @@ function ApproveButton({ row, approving, onApprove, onEdit }: { row: Pick<Review
     return <span title={v.message}><button type="button" className="primary approve" disabled title={v.message}>Approve</button></span>;
 }
 
-/** A row's buttons: Matter, Personal and Dismiss, then the kept-entry question while it is open, else Edit… and Approve. */
+const ADMIN_TIP = "Internal or admin time, not for a client: kept in your log, never billed, exported or synced.";
+/** Keeps a row as non-billable admin and says so; the row's button, in place of Personal's (2026-12-04), which is in the Matter menu. */
+function AdminButton({ ids }: { ids: string[] }): ReactNode {
+    const notify = useNotify();
+    const [busy, setBusy] = useState(false);
+    const keep = async (): Promise<void> => {
+        setBusy(true);
+        const hours = await window.lawdie.keepAdmin(ids);
+        setBusy(false);
+        notify(hours === null ? "That could not be kept as non-billable admin. It may overlap time you already kept: use Edit… to trim it." : `Kept as non-billable admin, ${hr(hours)}. It stays in your log and is never billed, exported or synced.`, 8000);
+    };
+    return <button type="button" className="quiet admin" disabled={busy} title={ADMIN_TIP} onClick={() => void keep()}>{ADMIN}</button>;
+}
+
+/** A row's buttons: Matter, Non-billable admin and Dismiss, then the kept-entry question while it is open, else Edit… and Approve. */
 function RowActions({ w, row, match, what, dismissTip, approving, onMoved, onApprove, onEdit }: { w: Workspace; row: ReviewRow; match: TimeEntry | null; what: string; dismissTip: string; approving: boolean; onMoved: (ids: string[]) => void; onApprove: () => void; onEdit: () => void }): ReactNode {
     const ids = row.stretch.activityIDs;
     return (
         <span className="row-actions">
             <MatterMenu w={w} ids={ids} current={row.matter} what={what} onMoved={onMoved} />
-            <button type="button" className="quiet" title="Not work: kept out of billing and never synced" onClick={() => void window.lawdie.setMatter(ids, PERSONAL)}>Personal</button>
+            <AdminButton ids={ids} />
             <button type="button" className="quiet icon-btn dismiss" title={`Dismiss: ${dismissTip}`} aria-label="Dismiss" onClick={() => void window.lawdie.dismissActivity(ids)}><Icon name="dismiss" /></button>
             {match ? <MergeButtons ids={ids} match={match} /> : <>
                 <button type="button" className="quiet icon-btn edit" title={`Edit… ${EDIT_TIP}`} aria-label="Edit…" onClick={onEdit}><Icon name="edit" /></button>
@@ -857,7 +878,7 @@ function SampleRow({ tutorial: { stretch: st, sittings }, open, onToggle, notify
                 <RowTime hours={billedHours(st.seconds)} client={null} mode="tenths" />
                 <span className="row-actions" data-tour="review-actions">
                     <button type="button" className="quiet menu-button" title="Move this time to another matter, off any matter, or to a new one." onClick={() => explain("Matter moves this time to another matter, off any matter, or to a new one you name in place")}>Matter <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" /></svg></button>
-                    <button type="button" className="quiet" title="Not work: kept out of billing and never synced" onClick={() => explain(`${PERSONAL} keeps the time out of billing and sync for good`)}>Personal</button>
+                    <button type="button" className="quiet admin" title={ADMIN_TIP} onClick={() => explain(`${ADMIN} keeps internal time in your log without ever billing, exporting or syncing it`)}>{ADMIN}</button>
                     <button type="button" className="quiet icon-btn dismiss" title="Dismiss: take this stretch out of review without keeping time." aria-label="Dismiss" onClick={() => explain("Dismiss takes the stretch out of review without keeping time")}><Icon name="dismiss" /></button>
                     <button type="button" className="quiet icon-btn edit" title={`Edit… ${EDIT_TIP} The sample saves nothing.`} aria-label="Edit…" onClick={onKeep}><Icon name="edit" /></button>
                     <span title={never}><button type="button" className="primary approve" disabled title={never}>Approve</button></span>
@@ -1078,7 +1099,9 @@ function MatterMenu({ w, ids, current, what, label = "Matter", className, onMove
     return (
         <Menu label={label} className={className} tip={current ? "Move this time to another matter, or off any matter." : "Put this time on one of your matters."}>
             <MatterSearch w={w} names={names} onPick={move} />
-            {current && <><span className="menu-sep" aria-hidden="true" /><button type="button" role="menuitem" title="Take this time off the matter; it goes back to review on its own." onClick={() => move(null)}>No matter</button></>}
+            <span className="menu-sep" aria-hidden="true" />
+            {current && <button type="button" role="menuitem" title="Take this time off the matter; it goes back to review on its own." onClick={() => move(null)}>No matter</button>}
+            {!isPersonal(current) && <button type="button" role="menuitem" title="Not work: kept out of billing and never synced." onClick={() => move(PERSONAL)}>Personal</button>}
         </Menu>
     );
 }
@@ -1134,7 +1157,7 @@ function NewMatterSheet({ onClose, onMade }: { onClose: () => void; onMade: (id:
         const hourlyRate = rate.trim() ? Number(rate) : 0;
         if (!Number.isFinite(hourlyRate) || hourlyRate < 0) { setProblem("Enter the rate as a number, or leave it empty."); return; }
         const id = await window.lawdie.addProject({ name, client, hourlyRate, matterNumber: number });
-        if (!id) { setProblem(isPersonal(name) ? "Personal is not a matter. Mark time personal with a row's Personal button." : `That could not be added. There may already be a matter called “${name.trim()}”.`); return; }
+        if (!id) { setProblem(isPersonal(name) ? "Personal is not a matter. Mark time personal from a row's Matter menu." : `That could not be added. There may already be a matter called “${name.trim()}”.`); return; }
         notify(`Matter “${name.trim()}” added. It is in the Matter menu on every row to review.`);
         onMade(id);
     };
@@ -1496,8 +1519,9 @@ type MatterStats = { tracked: number; billable: number; value: number; entries: 
 const onBill = (e: TimeEntry): boolean => e.billable && (!e.status || e.status === "draft");
 /** What a matter's kept time came to inside [start, end): all its time, the time that goes on the bill, and that
  *  time's value as the bill prices it at standard rates (`amounts`, from applyRules), so it agrees with the Time page. */
-function statsFor(w: Workspace, projectID: string | null, start: number, end: number, amounts: ReadonlyMap<string, number>): MatterStats {
-    const entries = w.entries.filter((e) => e.projectID === projectID && Date.parse(e.startedAt) < end && Date.parse(e.endedAt) > start).sort((a, b) => (a.startedAt < b.startedAt ? 1 : -1));
+function statsFor(w: Workspace, projectID: string | null, start: number, end: number, amounts: ReadonlyMap<string, number>, admin = false): MatterStats {
+    // Non-billable admin is on no matter but is not "No matter": it has its own line (`admin`).
+    const entries = w.entries.filter((e) => (admin ? !!e.admin : e.projectID === projectID && !e.admin) && Date.parse(e.startedAt) < end && Date.parse(e.endedAt) > start).sort((a, b) => (a.startedAt < b.startedAt ? 1 : -1));
     let tracked = 0, billable = 0, value = 0;
     for (const e of entries) {
         const hours = hoursWithin(e, start, end);
@@ -1560,6 +1584,7 @@ function MattersView({ w, now, onReview, focus = null, onFocused = () => undefin
     const open = order === "used" ? sorted.sort((a, b) => b.stats.tracked - a.stats.tracked) : sorted;
     const archived = rows.filter((r) => r.p.archived).sort((a, b) => a.p.name.localeCompare(b.p.name));
     const none = statsFor(w, null, start, end, amounts);
+    const admin = statsFor(w, null, start, end, amounts, true);
     const total = open.reduce((n, r) => n + r.stats.value, 0);
     const billable = open.reduce((n, r) => n + r.stats.billable, 0);
     const chosen = selected === "none" ? null : w.projects.find((p) => p.id === selected);
@@ -1608,6 +1633,16 @@ function MattersView({ w, now, onReview, focus = null, onFocused = () => undefin
                         <span className="mono small">{dollars(none.value)}</span>
                         <span />
                     </button>
+                )}
+                {admin.entries.length > 0 && (
+                    <div className="matter-row admin-row" title={ADMIN_GROUP_TIP}>
+                        <span className="app-icon muted" aria-hidden="true">·</span>
+                        <span className="matter-name"><span className="small strong muted">{ADMIN}</span><span className="muted tiny">Internal time · never billed, exported or synced</span></span>
+                        <span className="mono small">{hr(admin.tracked)}</span>
+                        <span className="mono small">{hr(0)}</span>
+                        <span className="mono small">{dollars(0)}</span>
+                        <span />
+                    </div>
                 )}
                 {archived.length > 0 && <button type="button" className="link" title={showArchived ? "Hide the archived matters." : "Show the archived matters."} onClick={() => setShowArchived(!showArchived)}>{showArchived ? "▾" : "▸"} {archived.length} archived</button>}
                 {showArchived && archived.map(row)}

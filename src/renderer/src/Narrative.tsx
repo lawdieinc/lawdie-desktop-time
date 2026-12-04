@@ -143,7 +143,7 @@ export function NarrativeEntry({ entry, w, draft, setDraft, onDetails, meta, rea
                     {" "}
                     <span className="narr-tags">
                         {entry.drafted && <span className="ai-tag" title={aiTip(entry)}>✦ AI</span>}
-                        {entry.billable === false && <span className="quiet-tag" title="Kept with the day's time. It is not billed to the client.">Not billable</span>}
+                        {entry.admin ? <span className="quiet-tag" title="Internal and admin time. It stays in your log and is never billed, exported or synced.">Non-billable admin</span> : entry.billable === false && <span className="quiet-tag" title="Kept with the day's time. It is not billed to the client.">Not billable</span>}
                     </span>
                 </div>
             )}

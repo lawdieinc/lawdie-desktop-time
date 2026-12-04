@@ -125,7 +125,8 @@ export function EditSheet({ w, entry, onClose }: { w: Workspace; entry: TimeEntr
     return createPortal(
         <div className="scrim" onClick={onClose}>
             <form className="sheet wide" onClick={(e) => e.stopPropagation()} onSubmit={(e) => { e.preventDefault(); void save(); }}>
-                <div className="heading"><p className="eyebrow">{project?.name ?? "No matter"}</p><h2 className="display">Edit entry</h2></div>
+                <div className="heading"><p className="eyebrow">{project?.name ?? (entry.admin ? "Non-billable admin" : "No matter")}</p><h2 className="display">Edit entry</h2></div>
+                {entry.admin && <p className="small muted">Non-billable admin: kept in your log, never billed, exported or synced, whatever is set below. Choose a matter to make it ordinary time on that matter.</p>}
                 {entry.why && entry.status === "flagged" && <p className="small muted">{entry.why}</p>}
                 {assign && (
                     <label className="field"><span className="eyebrow">Matter</span>

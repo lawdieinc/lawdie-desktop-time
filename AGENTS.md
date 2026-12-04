@@ -49,7 +49,8 @@ not captured (`BROWSER_OWNER_IDS`, checked like an exclusion; the Lawdie browser
 owns web time, so it is never counted twice; its segments come back through Kiwi, see
 below). Imported time is evidence like any other: this computer's own time wins an overlap,
 one workspace owns a source until it is reviewed, and a receipt outlives the raw row so a
-replay never brings reviewed time back. Never seed sample entries in a real workspace.
+replay never brings reviewed time back. Never seed sample entries in a real workspace. A non-billable admin entry (`TimeEntry.admin`, below) is on no matter, never
+billable, and never on the CSV export, a time sheet, an invoice or a sync.
 
 ## Commands
 
@@ -764,3 +765,20 @@ smallest size is set aside for the run so the next is asked; offline ends that s
 the round. Drafts clear a backlog like summaries do (up to 40 requests on the first round of a run, then 5).
 `matterRequest(w, batch, skip)` and `draftRequest(w, skip, batch)` take the size and what to skip. Tested in
 `src/main/matters.test.ts`. Still open: confirm on the user's computer what the blank rows are (a picture of one, or the log).
+Same day, from the same notes ("the system can't distinguish non-billable admin from firm-billable admin"): **Non-billable
+admin** (`ADMIN`, `isAdmin()` in model.ts; tested in `admin.test.ts`). A review row's "Non-billable admin" button replaced its
+Personal button (the user's decision; Personal is now the last item of the row's Matter menu, and typing it as a matter still
+works). The button (`AdminButton` → `keepAdmin()` in keep.ts) keeps the whole row as an entry marked `admin`: on no matter,
+`billable` false, rate 0, no codes, under the row's description, a draft, or what it was in (no matter or description is
+needed). `saveEntry()` holds the rule: an admin entry can never be made billable, and one given a matter in its Edit sheet
+stops being admin and is ordinary time from then on. Its name typed as a matter in the Edit sheet keeps the row the same way;
+the name is refused as a matter's (`addProject`, `updateProject`, `setMatter`, `renameMatterNamed`). Never out: `entriesCsv()`
+drops it, `billable()` in invoice.ts already needs a matter (so no time sheet or invoice line), `syncableEntry()` drops it
+(the user: "do not sync them"), and it has no Copy button, on the Time page or in Kept. Shown: its own "Non-billable admin"
+group on the Time page and in Kept (`matterGroups`, after the matters and "No matter yet"), a tag on the entry, a line on
+the Matters page apart from "No matter" (`statsFor(…, admin)`), counted in tracked hours and never in billable. Work done for
+the firm that the firm is billed for is an ordinary matter. Schema stays 3 (`admin` is optional).
+**Not built, by the user's decision ("leave the AI suggest off for now"): Kiwi's model proposing Non-billable admin** the way
+it proposes Personal (internal chats, routine admin). `applyMatters()` drops the name if a model ever answers with it. Doing
+it means offering the name in Kiwi's prompt (`kiwi/backend/src/lib/desktopMatters.ts`) and deciding what a suggested admin row
+looks like before a person confirms it. Seen through the harness. No What's new entry yet: add one with the release.

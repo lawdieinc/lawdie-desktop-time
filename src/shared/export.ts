@@ -18,7 +18,8 @@ export function csvField(value: string): string {
 export function entriesCsv(w: Workspace, ids?: string[]): string {
     const wanted = ids ? new Set(ids) : null;
     const rows = w.entries
-        .filter((e) => !wanted || wanted.has(e.id))
+        // Non-billable admin stays in the log and never reaches a time system.
+        .filter((e) => !e.admin && (!wanted || wanted.has(e.id)))
         .sort((a, b) => (a.startedAt < b.startedAt ? -1 : a.startedAt > b.startedAt ? 1 : 0))
         .map((e) => [
             w.projects.find((p) => p.id === e.projectID)?.name ?? "",

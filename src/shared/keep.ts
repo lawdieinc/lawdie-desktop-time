@@ -4,7 +4,7 @@
  * exactly what the sheet would keep with nothing changed. So the two cannot drift apart. Pure: no
  * Electron, no React. Approve runs in the main process on the live workspace; the window sends only ids.
  */
-import { DRAFT_MAX, clipSittings, descriptionOf, foldInto, intervals, isPersonal, keepStretch, keptMatch, sameDayEntry, overlaps, reviewedActivities, stretchSpan, subtractIntervals, type Activity, type DraftSource, type Interval, type KeepInput, type Project, type Stretch, type TimeEntry, type Workspace } from "./model";
+import { WorkspaceError, DRAFT_MAX, clipSittings, descriptionOf, foldInto, intervals, isPersonal, keepStretch, keptMatch, sameDayEntry, overlaps, reviewedActivities, stretchSpan, subtractIntervals, type Activity, type DraftSource, type Interval, type KeepInput, type Project, type Stretch, type TimeEntry, type Workspace } from "./model";
 import { contextOf } from "./invoice";
 import { checkEntry, rulebookFor, splitPlan, type CheckContext, type EntryDraft, type Finding, type PlanLine } from "./rules";
 import { keepBounds, timeValue } from "./format";
@@ -256,6 +256,25 @@ export function keepOrMerge(w: Workspace, activityIDs: string[], input: KeepInpu
     const entry = foldInto(w, target.id, activityIDs, { ...rest, description: joinNarratives(before, input.description), ...(hours !== undefined ? { hours: Math.round((entryHours(target) + hours) * 100) / 100 } : {}) }, now);
     if (hours === undefined) delete entry.hours;
     return { entry, into: before };
+}
+
+/**
+ * A review row kept as non-billable admin (the row's button, in place of Personal's since 2026-12-04): the whole row as
+ * captured, under its description (the person's, a draft, else what it was in), on no matter, not billable. It needs no
+ * matter and no description of its own. Refused like any keep: the tutorial's sample, time still in progress, a row that
+ * changed, nothing left to keep, or time that overlaps kept time (the Edit sheet trims that).
+ */
+export function keepAdmin(w: Workspace, activityIDs: string[], now: number): { entry: TimeEntry; hours: number } {
+    if (activityIDs.some(isTutorialID)) throw new WorkspaceError(APPROVE_MESSAGES.tutorial);
+    if (activityIDs.some((id) => id === w.currentActivity?.id)) throw new WorkspaceError(APPROVE_MESSAGES.inProgress);
+    const row = inboxRowOf(w, activityIDs);
+    if (!row) throw new WorkspaceError(APPROVE_MESSAGES.changed);
+    const start = { ...keepStart(w, row.stretch, row.sittings, null, row.stretch.name), matter: "", billable: false, codes: {}, rate: null };
+    const p = keepPreview(w, row.stretch, row.sittings, start, null);
+    if (!p.preview) throw new WorkspaceError(APPROVE_MESSAGES.noTime);
+    const { taskCode: _t, activityCode: _a, ...input } = p.input;
+    const entry = keepStretch(w, row.stretch.activityIDs, { ...input, description: input.description.trim() || row.stretch.name, matter: null, projectID: null, billable: false, hourlyRate: 0, admin: true }, now);
+    return { entry, hours: entryHours(entry) };
 }
 
 export type ApproveReport = {
