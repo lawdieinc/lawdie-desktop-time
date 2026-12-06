@@ -145,6 +145,21 @@ export function isNetworkError(error: unknown): boolean {
     return /net::ERR_|\b(ENOTFOUND|ETIMEDOUT|ECONNRESET|ECONNREFUSED|ECONNABORTED|EAI_AGAIN|ENETUNREACH|ENETDOWN|EHOSTUNREACH|EPIPE)\b|socket hang up|HttpError: 50[234]\b|Gateway Time-?out|Bad Gateway|Service Unavailable/.test(text);
 }
 
+/** Chromium's exit code when its GPU process leaves by itself because the graphics context was lost (RESULT_CODE_GPU_EXIT_ON_CONTEXT_LOST). */
+export const GPU_CONTEXT_LOST_EXIT = 34;
+
+/**
+ * Whether a renderer or child process that went away is a crash to report. "clean-exit" is normal and "killed" is the OS or the
+ * person (force quit, a SIGTERM). The GPU process leaving on a lost context (sleep, a graphics driver update, a remote session)
+ * is Chromium's own doing, reported as "crashed", and Chromium starts it again: logged, not reported. Every other way a process
+ * goes, the GPU process included (a real crash, out of memory, a failed launch), is still a crash.
+ */
+export function isProcessCrash(details: { type?: string; reason: string; exitCode: number }): boolean {
+    if (details.reason === "clean-exit" || details.reason === "killed") return false;
+    if (details.type === "GPU" && details.reason === "crashed" && details.exitCode === GPU_CONTEXT_LOST_EXIT) return false;
+    return true;
+}
+
 export function asError(value: unknown): Error {
     if (value instanceof Error) return value;
     return new Error(typeof value === "string" ? value : "Non-Error value thrown");

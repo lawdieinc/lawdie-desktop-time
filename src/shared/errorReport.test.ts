@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CONTEXT_KEYS, MAX_PER_GROUP_HOUR, cleanNotice, createGroupBudget, featuresOn, fingerprintOf, firstFrame, isNetworkError, framesOf, parseQueue, scrubCauses, scrubText, type NoticeLike } from "./errorReport";
+import { CONTEXT_KEYS, MAX_PER_GROUP_HOUR, cleanNotice, createGroupBudget, featuresOn, fingerprintOf, firstFrame, isNetworkError, isProcessCrash, framesOf, parseQueue, scrubCauses, scrubText, type NoticeLike } from "./errorReport";
 
 describe("error reports", () => {
     it("scrubs what could name a person, a file or a secret", () => {
@@ -76,5 +76,19 @@ describe("error reports", () => {
         expect(isNetworkError(new Error("Cannot parse releases feed: Error: Unable to find latest version on GitHub, please ensure a production release exists: HttpError: 504 \"method: GET url: https://github.com/x/releases.atom\n\nData:\n<html><body><h1>504 Gateway Time-out</h1>"))).toBe(true);
         expect(isNetworkError(new Error("HttpError: 503 Service Unavailable"))).toBe(true);
         expect(isNetworkError(new Error("HttpError: 500"))).toBe(false);
+    });
+    it("does not call the GPU process leaving on a lost context a crash", () => {
+        // Honeybadger 136069290 (0.18.0, Windows): "GPU process gone: crashed", exit code 34. Chromium's GPU process leaves by
+        // itself when the graphics context is lost (sleep, a driver update, a remote session) and is started again.
+        expect(isProcessCrash({ type: "GPU", reason: "crashed", exitCode: 34 })).toBe(false);
+        // Any other way a GPU process goes is still a crash, and so is that exit code from any other process.
+        expect(isProcessCrash({ type: "GPU", reason: "crashed", exitCode: -1073741819 })).toBe(true);
+        expect(isProcessCrash({ type: "GPU", reason: "launch-failed", exitCode: 34 })).toBe(true);
+        expect(isProcessCrash({ type: "GPU", reason: "oom", exitCode: 1 })).toBe(true);
+        expect(isProcessCrash({ type: "Utility", reason: "crashed", exitCode: 34 })).toBe(true);
+        expect(isProcessCrash({ reason: "crashed", exitCode: 34 })).toBe(true);
+        // As before: a quit and a kill by the OS or the person are not crashes.
+        expect(isProcessCrash({ reason: "clean-exit", exitCode: 0 })).toBe(false);
+        expect(isProcessCrash({ type: "GPU", reason: "killed", exitCode: 1 })).toBe(false);
     });
 });
