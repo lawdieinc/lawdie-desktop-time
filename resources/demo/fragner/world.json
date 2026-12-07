@@ -1,0 +1,116 @@
+{
+  "firm": "Fragner Seifert Pace & Mintz, LLP",
+  "address": [
+    "800 South Figueroa St., Suite 680",
+    "Los Angeles, CA 90017"
+  ],
+  "login": "fspm@lawdie.ai",
+  "hero": "2231.004",
+  "timekeeper": {
+    "key": "mercer",
+    "name": "Jonathan Mercer",
+    "title": "Partner, Real Estate Transactions",
+    "role": "attorney",
+    "rate": 650
+  },
+  "matters": [
+    {
+      "key": "alder_psa",
+      "number": "2231.004",
+      "name": "Alder Creek Partners - Acquisition of Arts District warehouse",
+      "client": "Alder Creek Partners, LLC",
+      "archived": false
+    },
+    {
+      "key": "alder_loan",
+      "number": "2231.006",
+      "name": "Alder Creek Partners - Acquisition loan, Arts District warehouse",
+      "client": "Alder Creek Partners, LLC",
+      "archived": false
+    },
+    {
+      "key": "halcyon",
+      "number": "3107.002",
+      "name": "Halcyon Retail Group - Retail lease, Larchmont Village",
+      "client": "Halcyon Retail Group, Inc.",
+      "archived": false
+    },
+    {
+      "key": "brightwater",
+      "number": "2864.001",
+      "name": "Brightwater Residential - Joint venture with Sunvale Capital, Glendale multifamily",
+      "client": "Brightwater Residential, LLC",
+      "archived": false
+    },
+    {
+      "key": "pacific_crest",
+      "number": "3340.003",
+      "name": "Pacific Crest Industrial - Sale of Vernon distribution center",
+      "client": "Pacific Crest Industrial, LP",
+      "archived": false
+    },
+    {
+      "key": "ridgeline",
+      "number": "2975.008",
+      "name": "Ridgeline Hospitality - Ground lease, Santa Monica hotel site",
+      "client": "Ridgeline Hospitality Group, LLC",
+      "archived": false
+    },
+    {
+      "key": "castellan",
+      "number": "3412.001",
+      "name": "Castellan Family Trust - Formation of Castellan Holdings LLC",
+      "client": "Castellan Family Trust",
+      "archived": false
+    },
+    {
+      "key": "marlowe",
+      "number": "2610.005",
+      "name": "Marlowe Investments - Refinance of downtown office building",
+      "client": "Marlowe Investments, LLC",
+      "archived": true
+    }
+  ],
+  "capturedTime": [
+    [
+      "alder_psa",
+      5,
+      "mercer",
+      1.3,
+      "PSA first draft",
+      "Prepared the first draft of the purchase and sale agreement from the signed term sheet."
+    ],
+    [
+      "brightwater",
+      4,
+      "mercer",
+      0.9,
+      "LLC agreement markup",
+      "Revised the capital contribution and distribution provisions of the joint venture operating agreement."
+    ],
+    [
+      "halcyon",
+      3,
+      "mercer",
+      0.5,
+      "Letter of intent",
+      "Revised the letter of intent for the Larchmont Village premises on term, options and tenant improvement allowance."
+    ],
+    [
+      "pacific_crest",
+      2,
+      "mercer",
+      0.7,
+      "Tenant estoppel form",
+      "Prepared the form of tenant estoppel certificate required under the purchase and sale agreement."
+    ],
+    [
+      "alder_psa",
+      1,
+      "mercer",
+      1.1,
+      "Due diligence memo",
+      "Summarized the existing leases, service contracts and environmental report for the client's diligence review."
+    ]
+  ]
+}

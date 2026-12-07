@@ -9,3 +9,5 @@ legacy/swift/.build/
 *.tsbuildinfo
 resources/bin/
 .env
+
+.demo-fragner/

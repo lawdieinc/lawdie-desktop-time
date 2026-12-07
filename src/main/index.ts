@@ -1,9 +1,11 @@
+import { fragnerServices } from "./fragner";
+import { fragnerEnabled, fragnerSeedDay, fragnerWorkspace } from "@shared/fragnerDemo";
 import { joinMatter, undoJoin } from "@shared/feed";
 import { Feed } from "./feed";
 import { Meetings } from "./meetings";
 import { flushErrorReports, report, reportFromWindow, startErrorReports } from "./errors";
 import { featuresOn } from "@shared/errorReport";
-import { appendFileSync, existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { homedir, hostname } from "node:os";
@@ -41,6 +43,8 @@ import { acquireLock, backupDaily, removeStaleTemps, WorkspaceFile } from "./wor
 /* Lawdie Time Capture, main process. One window, one tray item, one workspace file.
    Closing the window does not stop capture; quitting does. */
 
+const fragner = fragnerEnabled(process.env);
+
 const argValue = (flag: string): string | null => {
     const index = process.argv.indexOf(flag);
     return index >= 0 && process.argv.length > index + 1 ? process.argv[index + 1] : null;
@@ -51,6 +55,10 @@ const argValue = (flag: string): string | null => {
 if (argValue("--screenshot")) {
     app.commandLine.appendSwitch("disable-backgrounding-occluded-windows");
     app.commandLine.appendSwitch("disable-renderer-backgrounding");
+}
+
+if (fragner && (!process.env.LAWDIE_USER_DATA || basename(process.env.LAWDIE_USER_DATA) !== ".demo-fragner" || argValue("--workspace") || argValue("--demo") || argValue("--rules-feed"))) {
+    throw new Error("Launch the Fragner demo with npm run demo:fragner so its data stays isolated.");
 }
 
 // Screenshots load in the window from this scheme; it must be registered before the app is ready.
@@ -115,7 +123,8 @@ function notify(store: Store, title: string, body: string): void {
  */
 function missingPermissions(store: Store, capture: Capture): AppState["missing"] {
     const p = store.workspace.preferences;
-    if (process.platform !== "darwin" || !p.captureEnabled) return { screenRecording: false, accessibility: false };
+    // The Fragner demo shows capture as on but never starts it, so there is no permission it can be missing.
+    if (process.platform !== "darwin" || !p.captureEnabled || fragner) return { screenRecording: false, accessibility: false };
     return {
         screenRecording: (p.captureTitles && capture.titlesRefused) || ((p.captureTitles || p.captureScreenshots === true) && systemPreferences.getMediaAccessStatus("screen") !== "granted"),
         accessibility: p.captureScreenText && !systemPreferences.isTrustedAccessibilityClient(false),
@@ -153,7 +162,7 @@ function buildTray(store: Store, capture: Capture, updater: Updater): void {
             ...(attention ? [{ label: screenRecording ? "⚠ Allow Screen Recording…" : "⚠ Allow Accessibility…", click: () => showWindow(store) }, { type: "separator" as const }] : []),
             ...(store.updateReady ? [{ label: `Install update ${store.updateReady} and restart`, click: () => updater.install() }, { type: "separator" as const }] : []),
             { label: on ? "Capture is on" : "Capture is paused", enabled: false },
-            { label: on ? "Pause capture" : "Enable capture", click: () => { store.change((w) => { w.preferences.captureEnabled = !on; if (on) closeActivity(w, Date.now(), "paused"); }); void capture.sample(); } },
+            { label: on ? "Pause capture" : "Enable capture", click: () => { store.change((w) => { w.preferences.captureEnabled = fragner ? false : !on; if (on) closeActivity(w, Date.now(), "paused"); }); if (!fragner) void capture.sample(); } },
             { type: "separator" },
             { label: "Open Time Capture", click: () => showWindow(store) },
             { label: "What's new", click: () => showRoute(store, "whatsnew") },
@@ -186,9 +195,14 @@ app.whenReady().then(() => {
     backupDaily(workspacePath);
     setInterval(() => backupDaily(workspacePath), 60 * 60_000);
     const store = new Store(new WorkspaceFile(workspacePath), app.getVersion());
+    if (fragner) {
+        const logo = join(userData, "billing-logo.png");
+        copyFileSync(join(__dirname, "../../resources/demo/fragner/logo.png"), logo);
+        if (!store.change((w) => Object.assign(w, fragnerWorkspace(fragnerSeedDay(Date.now()), logo)))) throw new Error(store.error ?? "Fragner seed failed");
+    }
     // Errors go to Honeybadger from a release build, unless the person switches reports off; the harness and demo runs never send.
     // LAWDIE_REPORT_ERRORS=1 lets an unpackaged build send (to prove the key and the path); LAWDIE_TEST_ERROR=1 reports one test error at launch.
-    startErrorReports({ version: app.getVersion(), packaged: process.env.LAWDIE_REPORT_ERRORS === "1" || (app.isPackaged && !argValue("--screenshot") && !process.env.LAWDIE_USER_DATA), userData, enabled: () => store.workspace.preferences.crashReports !== false, features: () => featuresOn(store.workspace.preferences, (store.workspace.sync?.targets ?? []).map((t) => t.product)) });
+    startErrorReports({ version: app.getVersion(), packaged: !fragner && (process.env.LAWDIE_REPORT_ERRORS === "1" || (app.isPackaged && !argValue("--screenshot") && !process.env.LAWDIE_USER_DATA)), userData, enabled: () => store.workspace.preferences.crashReports !== false, features: () => featuresOn(store.workspace.preferences, (store.workspace.sync?.targets ?? []).map((t) => t.product)) });
     store.onError = report;
     if (process.env.LAWDIE_TEST_ERROR === "1") setTimeout(() => report("test", new Error("Honeybadger test from Lawdie Time Capture"), { reason: "LAWDIE_TEST_ERROR" }), 3000);
     if (store.loadFailed) report("store", new Error("The workspace could not be loaded"), { reason: "loadFailed" });
@@ -215,15 +229,16 @@ app.whenReady().then(() => {
     };
     const deviceLabel = process.platform === "darwin" ? "Mac" : "PC";
     const tokens = new TokenFile(join(userData, "kiwi-token.bin"));
-    const sync = new Sync(store, tokens, deviceLabel);
-    const matters = new Matters(store, tokens, shots);
-    const feed = new Feed(store, tokens);
-    const meetings = new Meetings(store, tokens);
+    const offline = fragner ? fragnerServices(store) : null;
+    const sync = offline?.sync ?? new Sync(store, tokens, deviceLabel);
+    const matters = offline?.matters ?? new Matters(store, tokens, shots);
+    const feed = offline?.feed ?? new Feed(store, tokens);
+    const meetings = offline?.meetings ?? new Meetings(store, tokens);
     const updater = new Updater(store);
     // `--rules-feed <url|file>`: client billing rules from the billing system; `--demo <seed.json>`: a demo workspace the feed's console drives.
     let rulesFeed: RulesFeed | null = null;
     try {
-        rulesFeed = new RulesFeed(store, argValue("--rules-feed") ?? process.env.LAWDIE_RULES_FEED ?? null, argValue("--demo") ?? process.env.LAWDIE_DEMO_SEED ?? null, join(workspacePath, ".."));
+        if (!fragner) rulesFeed = new RulesFeed(store, argValue("--rules-feed") ?? process.env.LAWDIE_RULES_FEED ?? null, argValue("--demo") ?? process.env.LAWDIE_DEMO_SEED ?? null, join(workspacePath, ".."));
     } catch (err) {
         dialog.showErrorBox("Lawdie Time Capture", `The demo seed could not be read. ${err instanceof Error ? err.message : String(err)}`);
     }
@@ -237,7 +252,7 @@ app.whenReady().then(() => {
     ipcMain.handle("undoJoin", (_e, localID: string) => store.change((w) => undoJoin(w, localID)));
     ipcMain.handle("declineJoin", (_e, localID: string) => store.change((w) => { const j = w.feed?.joins.find((j) => j.local_id === localID && !j.status); if (j) j.status = "declined"; }));
     ipcMain.handle("state", () => store.snapshot());
-    ipcMain.handle("setCapture", (_e, on: boolean) => { const ok = store.change((w) => { w.preferences.captureEnabled = on; if (!on) closeActivity(w, Date.now(), "paused"); }); void capture.sample(); return ok; });
+    ipcMain.handle("setCapture", (_e, on: boolean) => { const ok = store.change((w) => { w.preferences.captureEnabled = fragner ? false : on; if (!on) closeActivity(w, Date.now(), "paused"); }); if (!fragner) void capture.sample(); return ok; });
     ipcMain.handle("setPreference", (_e, key: keyof Preferences, value: Preferences[keyof Preferences]) => {
         const ok = store.change((w) => {
             if (key === "captureTitles" && w.preferences.captureTitles !== value) closeActivity(w, Date.now(), "privacy-change");
@@ -306,7 +321,7 @@ app.whenReady().then(() => {
     ipcMain.handle("installUpdate", () => updater.install());
     ipcMain.handle("setAutoSync", (_e, on: boolean) => store.change((w) => { if (w.sync) w.sync.autoSync = on; }));
     ipcMain.handle("openAtLogin", () => openAtLogin());
-    ipcMain.handle("setOpenAtLogin", (_e, on: boolean) => { setOpenAtLogin(on === true); return openAtLogin(); });
+    ipcMain.handle("setOpenAtLogin", (_e, on: boolean) => { if (fragner) return false; setOpenAtLogin(on === true); return openAtLogin(); });
     ipcMain.handle("dismissMessage", () => { store.error = null; store.notice = null; store.publish(); });
     // Kept entries as CSV, where the person chooses. Excel reads UTF-8 only with the BOM.
     ipcMain.handle("exportCsv", async (_e, ids: string[], name: string) => {
@@ -352,7 +367,7 @@ app.whenReady().then(() => {
         if (!entry) return { drafter: "rules", message: "That entry no longer exists." };
         try {
             const kiwi = w.sync?.targets.find((t) => t.product === "kiwi");
-            const token = kiwi ? tokens.load() : null;
+            const token = !fragner && kiwi ? tokens.load() : null;
             const client = kiwi && token ? new KiwiClient(kiwi.serverURL, token, fetch, 120_000, PRODUCTS.kiwi.label) : null;
             const d = await draftEntry(w, entry, client ? (body) => client.drafts(body) : null);
             if (d.parts.length) store.change((x) => { setNarrative(x, entry.id, d.parts, d.drafter, clock()); });
@@ -531,6 +546,7 @@ app.whenReady().then(() => {
     };
     /** The firm's logo from its website: the page's own icons and share image, best first (src/shared/logo.ts). */
     ipcMain.handle("fetchLogo", async (_e, typed: string) => {
+        if (fragner) return "The Fragner demo uses its bundled logo offline.";
         if (!store.workspace.billing) return "Save the firm's name first.";
         const site = siteURL(String(typed ?? ""));
         if (!site) return "Enter the firm's website, such as lawdie.co.";
@@ -649,12 +665,14 @@ app.whenReady().then(() => {
     store.subscribe(() => { if (store.missing.screenRecording || store.missing.accessibility) checkPermissions(); });
     // On-screen text left on from before, without the permission yet: macOS asks now rather than reads failing quietly.
     if (process.platform === "darwin" && store.workspace.preferences.captureScreenText && !systemPreferences.isTrustedAccessibilityClient(false)) systemPreferences.isTrustedAccessibilityClient(true);
-    capture.start();
+    // The Fragner demo shows capture as on but never starts it: nothing on the presenter's screen is recorded.
+    if (!fragner) capture.start();
+    if (fragner) void sync.syncNow();
     sync.start();
     matters.start();
     feed.start();
     meetings.start();
-    updater.start();
+    if (!fragner) updater.start();
     rulesFeed?.start();
     // `--import <file.csv|.xlsx>` imports time entries at launch, as the Time page's Import entries does (verification, demos).
     const importArg = argValue("--import");

@@ -563,3 +563,6 @@ button.copy.copied .ico { color: var(--accent); }
 .pick-app.already { cursor: default; opacity: 0.6; }
 .pick-app-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pick-app input[type="checkbox"] { width: auto; flex: none; margin: 0; accent-color: var(--accent); }
+
+.fragner-identity { display: flex; justify-content: flex-start; padding: 2px 0 4px; }
+.fragner-identity img { width: 162px; height: auto; object-fit: contain; }
