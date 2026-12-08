@@ -15,7 +15,8 @@ const STYLE = `
 * { box-sizing: border-box; }
 body { margin: 0; font: 10pt/1.45 "Helvetica Neue", Helvetica, Arial, sans-serif; color: #222; }
 .top { display: flex; justify-content: space-between; align-items: flex-start; }
-.logo { width: 1.0in; height: auto; display: block; }
+/* A logo fits a box, not a width: a wide wordmark reads at the same weight as a square mark. */
+.logo { width: auto; height: auto; max-width: 2.6in; max-height: 0.85in; display: block; }
 .firm { text-align: right; font-size: 9pt; color: #444; }
 .firm strong { color: #222; font-size: 10pt; }
 h1 { font-size: 16pt; font-weight: 600; margin: 28pt 0 4pt; }
