@@ -6,7 +6,7 @@ import { Feed } from "./feed";
 import { Meetings } from "./meetings";
 import { flushErrorReports, report, reportFromWindow, startErrorReports } from "./errors";
 import { featuresOn } from "@shared/errorReport";
-import { appendFileSync, copyFileSync, existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, appendFileSync, copyFileSync, existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { homedir, hostname } from "node:os";
@@ -204,7 +204,9 @@ app.whenReady().then(() => {
         const world = loadFirmWorld(demoDir);
         const logo = join(userData, "billing-logo.png");
         copyFileSync(join(demoDir, "logo.png"), logo);
-        if (!store.change((w) => Object.assign(w, firmWorkspace(world, firmSeedDay(world, Date.now()), logo)))) throw new Error(store.error ?? "The firm demo could not be seeded");
+        const invoices = join(userData, "Invoices");
+        mkdirSync(invoices, { recursive: true });
+        if (!store.change((w) => Object.assign(w, firmWorkspace(world, firmSeedDay(world, Date.now()), logo, invoices)))) throw new Error(store.error ?? "The firm demo could not be seeded");
     }
     // Errors go to Honeybadger from a release build, unless the person switches reports off; the harness and demo runs never send.
     // LAWDIE_REPORT_ERRORS=1 lets an unpackaged build send (to prove the key and the path); LAWDIE_TEST_ERROR=1 reports one test error at launch.

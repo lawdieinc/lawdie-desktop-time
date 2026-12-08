@@ -6,6 +6,8 @@ import { FIRM_DEMO_APPS, firmDataDir, firmDay, firmDemoKey, firmMatch, firmSeedD
 import { emptyWorkspace, parseWorkspace, seconds, validate, type Activity, type Workspace } from "./model";
 import { approveRows } from "./keep";
 import { inboxOf } from "./matters";
+import { applyRules } from "./applyRules";
+import { rulebooksOf } from "./invoice";
 
 const DAY = "2026-12-09";
 const LOGO = "/demo/billing-logo.png";
@@ -159,5 +161,21 @@ describe("Your Firm LLP", () => {
         expect(fernline[0].app).toBe(FIRM_DEMO_APPS.outlook.app);
         expect(fernline[0].disposition).toBe("pending");
         expect(w.entries.some((e) => e.projectID === fernline[0].projectID)).toBe(false);
+    });
+    it("carry each client's billing rules, so a matter's invoice is made under its client's rulebook", () => {
+        for (const world of WORLDS.filter((x) => x.rulebooks?.length)) {
+            const w = firmWorkspace(world, DAY, LOGO, "/demo/Invoices");
+            validate(w);
+            expect(w.billing?.folder).toBe("/demo/Invoices");
+            expect(rulebooksOf(w).map((b) => b.client)).toEqual(world.rulebooks!.map((b) => b.client));
+            for (const b of rulebooksOf(w)) {
+                expect(b.rules.length).toBe(world.rulebooks!.find((x) => x.client === b.client)!.rules.length);
+                // A rulebook that changes nothing on its client's kept time shows nothing in the demo.
+                const matters = w.projects.filter((p) => p.client === b.client);
+                const changed = matters.some((p) => { const bill = applyRules(w, null, b.key, { projectID: p.id }); return bill.lines.length > 0 && bill.totals.fees < bill.standard; });
+                expect(changed, `${b.client}'s rules change no kept time`).toBe(true);
+            }
+        }
+        expect(() => parseFirmWorld(JSON.stringify({ ...structuredClone(yourfirm), rulebooks: [{ client: "Nobody LLC", rules: [] }] }))).toThrow(/no matter's client/);
     });
 });

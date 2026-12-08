@@ -3,6 +3,7 @@
    names a firm. scripts/demo-firm.mjs launches it on a disposable data directory; src/main/firmDemo.ts stands in for
    the services that would reach a server. Pure, like the model. */
 import { billedHours } from "./billingMode";
+import { addRulebook, saveClientRule, type ClientRuleInput } from "./clientRulebooks";
 import { emptyWorkspace, keepStretch, seconds, validate, type Activity, type Workspace } from "./model";
 
 /** The applications a seeded sitting can be in, by the short name world.json uses. */
@@ -33,6 +34,11 @@ export type FirmWorld = {
     history: { matter: string; back: number; hours: number; activity: string; note: string }[];
     /** The seeded day, captured without an entry typed. Notes name no dates, since the day follows the launch day. */
     today: FirmSitting[];
+    /** Billing rules the firm's clients have given it, one rulebook a client, as they would be made on the Client
+     *  rules page. The client is one of the matters' clients, so its invoices take its rules. */
+    rulebooks?: { client: string; title?: string; effective?: string; rules: ClientRuleInput[] }[];
+    /** What every invoice prints: payment terms ("Net 30") and where to pay, as lines. */
+    invoice?: { terms?: string; remit?: string[] };
 };
 
 const KEY = /^[a-z0-9][a-z0-9-]*$/;
@@ -56,6 +62,7 @@ export function parseFirmWorld(text: string): FirmWorld {
     if (!w.matters.some((m) => m.number === w.hero)) fail("the hero matter is not among the matters");
     for (const h of w.history) if (!w.matters.some((m) => m.key === h.matter)) fail(`history names an unknown matter ${h.matter}`);
     for (const s of w.today) if (!FIRM_DEMO_APPS[s.app]) fail(`unknown app ${String(s.app)}`);
+    for (const b of w.rulebooks ?? []) if (!b || !Array.isArray(b.rules) || !w.matters.some((m) => m.client === b.client)) fail(`a rulebook is for ${String(b?.client)}, which is no matter's client`);
     return w;
 }
 
@@ -90,14 +97,19 @@ export function firmMatch(w: Workspace, title: string) {
     return hits.length === 1 ? hits[0] : undefined;
 }
 
-export function firmWorkspace(world: FirmWorld, day: string, logo: string): Workspace {
+/** `folder` is where the demo's invoices and time sheets are saved; without one the app asks, as it does for a person. */
+export function firmWorkspace(world: FirmWorld, day: string, logo: string, folder: string | null = null): Workspace {
     const w = emptyWorkspace();
     const reviewed = firmTime(world, day, "17:30");
     const rate = world.timekeeper.rate ?? 0;
     const initials = world.timekeeper.name.split(/\s+/).map((part) => part[0]).join("");
     w.demo = { seed: SEED + world.key, epoch: 1, stage: "day", day };
     w.profile = { name: world.timekeeper.name, title: world.timekeeper.title, timekeeper: initials, rate };
-    w.billing = { firm: { name: world.firm, address: world.address }, timekeeper: { name: world.timekeeper.name, title: world.timekeeper.title }, logo };
+    w.billing = { firm: { name: world.firm, address: world.address }, timekeeper: { name: world.timekeeper.name, title: world.timekeeper.title }, logo, ...(folder ? { folder } : {}), ...(world.invoice?.terms ? { terms: world.invoice.terms } : {}), ...(world.invoice?.remit ? { remit: world.invoice.remit } : {}) };
+    for (const b of world.rulebooks ?? []) {
+        const key = addRulebook(w, { client: b.client, title: b.title, effective: b.effective });
+        for (const r of b.rules) saveClientRule(w, key, r);
+    }
     Object.assign(w.preferences, { captureEnabled: true, captureTitles: true, captureDocuments: true, suggestMatters: false, importKiwiTime: false, importMeetings: false, followDelegations: false, crashReports: false, onboardedAt: new Date(reviewed).toISOString() });
     w.projects = world.matters.map((m) => ({ id: `${world.key}-${m.key}`, name: m.name, matterNumber: m.number, client: m.client, color: "gold", hourlyRate: rate, archived: m.archived === true }));
     let n = 0;
