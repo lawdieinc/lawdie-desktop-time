@@ -17,6 +17,7 @@ import { citeOf, money } from "@shared/invoice";
 import { rulesBasis } from "@shared/invoiceHtml";
 import type { ClientRule, InvoiceTerms, Workspace } from "@shared/model";
 import { hoursText } from "@shared/billingMode";
+import { lineDateSpan } from "@shared/dateRange";
 
 const AUTHOR = "Lawdie";
 const FONT = "Arial";
@@ -129,7 +130,7 @@ export async function timeSheetDocx(w: Workspace, terms: InvoiceTerms, logo: Buf
             children: [
                 para([text(`Time detail: ${who}`, { bold: true, size: 30 })], { before: 120, after: 60 }),
                 para([text(`${terms.matter} ${terms.matterName}`, { color: "595959", size: 18 })], { after: 40 }),
-                para([text(`${bill.lines[0]?.date ?? ""} · ${basis ? `${basis.name} ${basis.own ? "billing rules applied" : "rules applied to this matter for comparison,"} as tracked changes by Lawdie. Each comment cites the rule.` : "Generic: standard rates, no client rules applied."}`, { color: "595959", size: 16 })], { after: 240 }),
+                para([text(`${lineDateSpan(bill.lines)} · ${basis ? `${basis.name} ${basis.own ? "billing rules applied" : "rules applied to this matter for comparison,"} as tracked changes by Lawdie. Each comment cites the rule.` : "Generic: standard rates, no client rules applied."}`, { color: "595959", size: 16 })], { after: 240 }),
                 table,
                 ...(book ? [
                     para([text("Total before rules: ", { bold: true }), text(`${hoursText(bill.lines.reduce((n, l) => n + (l.part ? 0 : l.std.hours), 0))} h, ${money(bill.standard)} at standard rates`)], { before: 240, after: 40 }),

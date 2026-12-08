@@ -6,6 +6,7 @@ import { rejectionProposals, resubmits } from "@shared/rejection";
 import { describeRule } from "@shared/clientRulebooks";
 import { ContextMenu, Menu } from "./Menu";
 import { hoursText } from "@shared/billingMode";
+import { billDateBounds, firstOf, lastOf, monthOf, periodRange, prevMonth, type PeriodPreset } from "@shared/dateRange";
 
 /* Billing on the Time page: apply a client's rules to the day (or none), see each change
    inline under its entry with a chip naming the rule, and make the time sheet or invoice for
@@ -181,11 +182,6 @@ export function BillingMenu({ w, bill, day, onProblem }: { w: Workspace; bill: A
 // ---------------------------------------------------------------------------
 // An invoice or time sheet for one matter over a period (2026-11-04: billing for a person, not only a demo day)
 
-const monthOf = (day: string): string => day.slice(0, 7);
-const firstOf = (month: string): string => `${month}-01`;
-const lastOf = (month: string): string => { const [y, m] = month.split("-").map(Number); return `${month}-${String(new Date(y, m, 0).getDate()).padStart(2, "0")}`; };
-const prevMonth = (month: string): string => { const [y, m] = month.split("-").map(Number); const d = new Date(y, m - 2, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; };
-
 export function InvoiceSheet({ w, kind, day, onClose }: { w: Workspace; kind: "invoice" | "timesheet"; day: string; onClose: () => void }): ReactNode {
     const month = monthOf(day);
     const matters = useMemo(() => {
@@ -195,7 +191,7 @@ export function InvoiceSheet({ w, kind, day, onClose }: { w: Workspace; kind: "i
     // The matter with time on the day shown comes first; the period is this month unless nothing in it bills.
     const todays = billable(w, day)[0]?.projectID ?? null;
     const [projectID, setProjectID] = useState<string>(todays && matters.some((p) => p.id === todays) ? todays : matters[0]?.id ?? "");
-    const [period, setPeriod] = useState<"this" | "last" | "custom">("this");
+    const [period, setPeriod] = useState<PeriodPreset>("this");
     const [from, setFrom] = useState(firstOf(prevMonth(month)));
     const [to, setTo] = useState(lastOf(prevMonth(month)));
     const books = rulebooksOf(w);
@@ -205,8 +201,10 @@ export function InvoiceSheet({ w, kind, day, onClose }: { w: Workspace; kind: "i
     const pickMatter = (id: string): void => { setProjectID(id); const o = own(id); if (o) setMode(o); };
     const [busy, setBusy] = useState<string | null>(null);
     const [problem, setProblem] = useState<string | null>(null);
-    const scope: BillScope = period === "this" ? { projectID, from: firstOf(month), to: lastOf(month) } : period === "last" ? { projectID, from: firstOf(prevMonth(month)), to: lastOf(prevMonth(month)) } : { projectID, from, to };
+    const range = periodRange(period, day, { from, to });
+    const scope: BillScope = { projectID, from: range.from, to: range.to };
     const bill = useMemo(() => applyRules(w, null, mode, scope), [w, mode, scope.projectID, scope.from, scope.to]);
+    const bounds = useMemo(() => billDateBounds(bill.lines, scope), [bill.lines, scope.from, scope.to, scope.day]);
     const project = w.projects.find((p) => p.id === projectID) ?? null;
     const run = async (what: "invoice" | "timesheet" | "docx"): Promise<void> => {
         setBusy(what);
@@ -228,7 +226,10 @@ export function InvoiceSheet({ w, kind, day, onClose }: { w: Workspace; kind: "i
                         <div className="row gap wrap">
                             <div className="field"><span className="eyebrow">Period</span>
                                 <div className="segmented" role="radiogroup" aria-label="Period">
-                                    {([["this", "This month"], ["last", "Last month"], ["custom", "Custom"]] as const).map(([k, text]) => <button key={k} type="button" role="radio" aria-checked={period === k} className={period === k ? "active" : ""} title={`Bill ${text.toLowerCase()}.`} onClick={() => setPeriod(k)}>{text}</button>)}
+                                    {([["this", "This month"], ["last", "Last month"], ["custom", "Custom"], ["all", "All time for this matter"]] as const).map(([k, text]) => (
+                                        <button key={k} type="button" role="radio" aria-checked={period === k} className={period === k ? "active" : ""}
+                                            title={k === "all" ? "Bill all kept time for this matter across all months." : `Bill ${text.toLowerCase()}.`} onClick={() => setPeriod(k)}>{text}</button>
+                                    ))}
                                 </div>
                             </div>
                             {period === "custom" && (
@@ -248,8 +249,11 @@ export function InvoiceSheet({ w, kind, day, onClose }: { w: Workspace; kind: "i
                         </div>
                         {back && <p className="small accent" title={`${back.rejection!.by} sent invoice ${back.number} back${back.rejection ? ` on ${new Date(back.rejection.at).toLocaleDateString()}` : ""}. Entries still flagged are not on this one until fixed and confirmed.`}>Resubmits invoice {back.number}, sent back by {back.rejection!.by}.</p>}
                         <p className="muted tiny">
-                            {project ? `Bill to ${(project.billTo?.[0] || project.client) || "no one yet: set the client on the matter"}` : ""}{scope.to ? ` · through ${longDate(scope.to)}` : ""}
-                            {bill.lines.length ? ` · ${bill.lines.length} ${bill.lines.length === 1 ? "line" : "lines"}, ${hoursText(bill.totals.billedHours)} h` : " · nothing kept on this matter in this period"}
+                            {project ? `Bill to ${(project.billTo?.[0] || project.client) || "no one yet: set the client on the matter"}` : ""}
+                            {period === "all"
+                                ? (bill.lines.length && bounds.from ? (bounds.from === bounds.to ? ` · all time (${longDate(bounds.from)})` : ` · all time (${longDate(bounds.from)} – ${longDate(bounds.to)})`) : " · all time for this matter")
+                                : (scope.to ? ` · through ${longDate(scope.to)}` : "")}
+                            {bill.lines.length ? ` · ${bill.lines.length} ${bill.lines.length === 1 ? "line" : "lines"}, ${hoursText(bill.totals.billedHours)} h` : period === "all" ? " · nothing kept on this matter yet" : " · nothing kept on this matter in this period"}
                             {bill.book && bill.standard !== bill.totals.fees ? ` · generic ${money(bill.standard)} → ${shortName(bill.book)} ${money(bill.totals.fees)}` : ""}
                             {w.billing?.folder ? ` · saved in ${w.billing.folder}` : " · you will be asked where to save it"}
                         </p>

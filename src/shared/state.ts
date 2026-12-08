@@ -7,6 +7,8 @@ export type AppState = {
     feed: { running: boolean; error: string | null };
     /** Calendar meetings through Kiwi (src/main/meetings.ts): asking now, and the last failure. */
     meetings: { running: boolean; error: string | null };
+    /** Delegated email chains through Kiwi (src/main/delegations.ts): asking now, and the last failure. */
+    delegations: { running: boolean; error: string | null };
     loadFailed: boolean;
     error: string | null;
     notice: string | null;

@@ -49,6 +49,42 @@ export type Release = {
 
 export const RELEASES: readonly Release[] = [
     {
+        id: "0.18.14",
+        date: "2026-12-07",
+        title: "Chronological review, cleaner capture, and full-matter billing",
+        intro: "Review queues read from start to finish of your day, capture pulls clearer context without cluttering review, and invoices can cover an entire matter across months.",
+        items: [
+            {
+                icon: "clock",
+                title: "Chronological review and entries",
+                description: "Entries and sittings now read earliest to latest, with brief glances folded cleanly.",
+                more: "Kept entries on the Time page, review items in Activity, and the individual sittings inside each stretch now appear in chronological order from top to bottom. Repeated brief app glances collapse into a single summary line you can unfold on demand.",
+                route: "activity",
+            },
+            {
+                icon: "sparkle",
+                title: "Richer capture, less clutter",
+                description: "Faster screenshots, fuller summaries, compose-only email, and contextless rows hidden.",
+                more: "Screenshots now start as soon as work begins (with cropped screen fallback when macOS hides a pop-up window), longer sittings receive multi-sentence summaries, read-only mail browsing stays out of To review, and pending rows lacking both a screenshot and useful context are tucked into a collapsible footer.",
+                route: "activity",
+            },
+            {
+                icon: "compass",
+                title: "Delegated email prompts",
+                description: "Optionally link colleagues' CC'd client emails back to your earlier work for review.",
+                more: "Turn on Follow delegated emails in Settings to watch for colleagues on your firm's domain sending client emails with you CC'd. Each completion links back to your earlier preliminary work on that day and surfaces a review prompt where you decide the billable hours and description—without ever billing your colleague's time.",
+                route: "settings",
+            },
+            {
+                icon: "invoice",
+                title: "Full-matter billing and review periods",
+                description: "Bill all time on a matter across months, and filter Activity by month or custom dates.",
+                more: "When creating an invoice or time sheet, choose All time for this matter to include every unbilled kept entry across months with the full date span shown on the bill. In Activity, filter To review and other tabs by All, This month, Last month, or a Custom date range.",
+                route: "today",
+            },
+        ],
+    },
+    {
         id: "0.18.13",
         date: "2026-12-04",
         title: "Non-billable admin, and matters your way",

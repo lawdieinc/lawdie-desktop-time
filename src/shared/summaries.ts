@@ -21,7 +21,9 @@ import { MANUAL_OWNER_ID, SUMMARY_MAX, intervals, isBrowser, isExcluded, isPerso
 export const SUMMARY_BATCH = 40;
 export const SUMMARY_IMAGES = 20;
 /** Screenshots of one sitting the model may see, spread across it. */
-export const SUMMARY_SHOTS_PER_SITTING = 3;
+export const SUMMARY_SHOTS_PER_SITTING = 5;
+/** Sittings at or above this length (5 minutes) get up to 5 screenshots and multi-sentence summaries. */
+export const SUMMARY_LONG_SECONDS = 300;
 /** A sitting shorter than this is a hop, not work worth a line. */
 export const SUMMARY_MIN_SECONDS = 60;
 
@@ -44,22 +46,23 @@ export function summaryShot(w: Workspace, a: Activity): string | null {
 export function summaryShots(w: Workspace, a: Activity, max = SUMMARY_SHOTS_PER_SITTING): string[] {
     const shots = [...(a.screenshots ?? [])].sort((x, y) => screenshotTime(x) - screenshotTime(y));
     if (w.preferences.captureScreenshots !== true || !shots.length || !pictureAllowed(w, a)) return [];
-    if (shots.length <= max) return shots;
+    const cap = seconds(a) >= SUMMARY_LONG_SECONDS ? max : Math.min(max, 3);
+    if (shots.length <= cap) return shots;
     const spans = intervals(a);
     const from = ms(spans[0].startedAt), to = ms(spans[spans.length - 1].endedAt);
     const picked: string[] = [];
-    for (let k = 0; k < max; k++) {
-        const aim = from + ((2 * k + 1) / (2 * max)) * (to - from);
+    for (let k = 0; k < cap; k++) {
+        const aim = from + ((2 * k + 1) / (2 * cap)) * (to - from);
         const near = shots.filter((x) => !picked.includes(x)).sort((x, y) => Math.abs(screenshotTime(x) - aim) - Math.abs(screenshotTime(y) - aim))[0];
         if (near) picked.push(near);
     }
     return picked.sort((x, y) => screenshotTime(x) - screenshotTime(y));
 }
 
-/** Sittings that need a summary, newest first (what the person is about to review gets its line first; a backlog after an update follows): pending, not Personal, a minute or more, with text to read or a screenshot. */
+/** Sittings that need a summary, newest first (what the person is about to review gets its line first; a backlog after an update follows): pending, not Personal, not read-only mail, a minute or more (or triggered), with text to read or a screenshot. */
 export function unsummarised(w: Workspace, skip: ReadonlySet<string> = new Set()): Activity[] {
     return w.activities
-        .filter((a) => a.disposition === "pending" && a.ownerID !== MANUAL_OWNER_ID && !a.summary && !skip.has(a.id) && !isPersonal(a.matter ?? null) && seconds(a) >= SUMMARY_MIN_SECONDS && (readable(a) || !!summaryShot(w, a)))
+        .filter((a) => a.disposition === "pending" && !a.mailReadOnly && a.ownerID !== MANUAL_OWNER_ID && !a.summary && !skip.has(a.id) && !isPersonal(a.matter ?? null) && (seconds(a) >= SUMMARY_MIN_SECONDS || (a.triggers?.length ?? 0) > 0) && (readable(a) || !!summaryShot(w, a)))
         .sort((a, b) => ms(b.startedAt) - ms(a.startedAt));
 }
 
@@ -106,7 +109,8 @@ export function applySummaries(w: Workspace, request: Pick<SummaryRequest, "ids"
     const given = new Map<string, string>();
     for (const item of list as { id?: unknown; text?: unknown }[]) {
         const id = item?.id;
-        const text = typeof item?.text === "string" ? redact(item.text.replace(/\s+/g, " ").trim()).replace(/\.$/, "").slice(0, SUMMARY_MAX) : "";
+        const cleaned = typeof item?.text === "string" ? redact(item.text.replace(/\s+/g, " ").trim()).slice(0, SUMMARY_MAX) : "";
+        const text = /[.!?]\s+/.test(cleaned) ? cleaned : cleaned.replace(/\.$/, "");
         if (typeof id !== "string" || !asked.has(id) || !text || given.has(id)) continue;
         given.set(id, text);
     }

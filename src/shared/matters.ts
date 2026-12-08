@@ -12,7 +12,8 @@
 
 import { duration, spanLabel } from "./format";
 import { callApp } from "./calls";
-import { DRAFT_MAX, INSIGHT_MAX, MANUAL_OWNER_ID, MATTER_MAX, NOISE_SECONDS, PERSONAL, isAdmin, endedText, idleSeconds, intervals, isMail, isPersonal, project, seconds as entrySeconds, stretchesOf, type Activity, type Draft, type Preferences, type Stretch, type Workspace } from "./model";
+import { hasMeaningfulTitle } from "./captureSignals";
+import { DRAFT_MAX, INSIGHT_MAX, MANUAL_OWNER_ID, MATTER_MAX, NOISE_SECONDS, PERSONAL, isAdmin, endedText, idleSeconds, intervals, isMail, isPersonal, project, seconds as entrySeconds, stretchesOf, type Activity, type Draft, type Interval, type Preferences, type Stretch, type Workspace } from "./model";
 
 /** Activities per request (Kiwi's limit); the rest wait for the next round. */
 export const MATTER_BATCH = 150;
@@ -22,11 +23,26 @@ export const MATTER_EXAMPLES = 40;
 const ms = (iso: string) => Date.parse(iso);
 const spanSeconds = entrySeconds;
 const localDayOf = (isoText: string): string => { const d = new Date(isoText); return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`; };
-export const readable = (a: Activity) => !!(a.meeting || a.title || a.document || a.screenText || a.summary);
+export const readable = (a: Activity): boolean =>
+    !!(a.meeting || a.screenText?.trim() || a.summary?.text?.trim() || a.document?.excerpt?.trim() || a.document?.path?.trim() || hasMeaningfulTitle(a.document?.name, a.app) || hasMeaningfulTitle(a.title, a.app));
+
+/**
+ * True when a sitting has at least one screenshot or useful context for review (readable document/title/text,
+ * draft/description/URL, calendar meeting, call app, manual entry, person-assigned matter, or merge link).
+ * Sittings lacking all of these add zero review value and are suppressed from To review.
+ */
+export function hasUsefulContext(a: Activity): boolean {
+    if ((a.screenshots?.length ?? 0) > 0) return true;
+    if (readable(a)) return true;
+    if (a.description?.trim() || a.draft?.text?.trim() || a.url?.trim()) return true;
+    if (a.ownerID === MANUAL_OWNER_ID || a.ownerID.startsWith("calendar:") || callApp(a.ownerID)) return true;
+    if (a.matterBy === "person" || !!a.mergeKey) return true;
+    return false;
+}
 
 /** Pending activities never asked about, with something to read (title, document or on-screen text), oldest first. */
 export function unnamed(w: Workspace): Activity[] {
-    return w.activities.filter((a) => a.disposition === "pending" && a.matter === undefined && !a.kiwiProjectID && readable(a)).sort((a, b) => ms(a.startedAt) - ms(b.startedAt));
+    return w.activities.filter((a) => a.disposition === "pending" && !a.mailReadOnly && a.matter === undefined && !a.kiwiProjectID && readable(a)).sort((a, b) => ms(a.startedAt) - ms(b.startedAt));
 }
 
 /** Matter names already in use: open projects and names on activity, so the model reuses them exactly. */
@@ -163,7 +179,8 @@ export function sittingLine(items: readonly Activity[]): { lead: string; what: s
     const lead = !first ? "" : first.ownerID === MANUAL_OWNER_ID || first.origin || first.ownerID.startsWith("calendar:") ? first.app : `Switched to ${first.app}`;
     const summaries = itemSummaries(sorted);
     if (summaries.length) return { lead, what: summaries, fromText: false };
-    const seen = sorted.map((a) => (a.document?.excerpt || a.screenText || "").replace(/\s+/g, " ").trim()).find(Boolean);
+    const seen = sorted.map((a) => (a.document?.excerpt || a.screenText || "").replace(/\s+/g, " ").trim()).find(Boolean)
+        ?? sorted.map((a) => (a.document?.name || a.title || "").replace(/\s+/g, " ").trim()).find((t) => t && t.toLowerCase() !== first.app.toLowerCase());
     return { lead, what: seen ? [seen.length > LINE_TEXT_MAX ? `${seen.slice(0, LINE_TEXT_MAX - 1).trimEnd()}…` : seen] : [], fromText: !!seen };
 }
 
@@ -229,16 +246,22 @@ export function describeItem(items: readonly Activity[], all: readonly Activity[
 export const matterStretch = (g: MatterGroup): Stretch => ({ id: g.id, app: g.apps.join(", "), ownerID: "", name: g.matter, document: null, activityIDs: g.activityIDs, startedAt: g.startedAt, endedAt: g.endedAt, seconds: g.seconds, sittings: g.sittings, endedBy: "", draft: g.draft });
 
 /**
- * Pending activity as the inbox shows it: one group per matter per day (newest first),
+ * Pending activity as the inbox shows it: one group per matter per day (oldest first),
  * however short its sittings, since four seconds on the right matter is still that
  * matter's time; everything without a matter as stretches, as before. A matter whose
  * whole day is under NOISE_SECONDS is a brief touch, not billable time, and goes with the
  * short hops (2026-10-22: "sub-minute entries are not useful for billing"). Personal time
  * is its own list, whatever its length: it is not work to review.
  */
-export function inboxOf(activities: readonly Activity[]): { groups: MatterGroup[]; stretches: Stretch[]; short: Stretch[]; personal: MatterGroup[] } {
-    const pending = activities.filter((a) => a.disposition === "pending").sort((a, b) => ms(a.startedAt) - ms(b.startedAt));
+export function inboxOf(activities: readonly Activity[]): { groups: MatterGroup[]; stretches: Stretch[]; short: Stretch[]; suppressed: Stretch[]; personal: MatterGroup[] } {
+    const pending = activities.filter((a) => a.disposition === "pending" && !a.mailReadOnly).sort((a, b) => ms(a.startedAt) - ms(b.startedAt));
+    const byID = new Map(pending.map((a) => [a.id, a]));
+    const rowHasContext = (ids: readonly string[]): boolean => ids.some((id) => {
+        const a = byID.get(id);
+        return !!a && hasUsefulContext(a);
+    });
     const byKey = new Map<string, MatterGroup>();
+    const triggeredKeys = new Set<string>();
     const rest: Activity[] = [];
     // A name that any pending row ties to a Kiwi matter stands for that matter everywhere,
     // so a row named by the model and one imported with the id make one group.
@@ -254,6 +277,7 @@ export function inboxOf(activities: readonly Activity[]): { groups: MatterGroup[
             g = { id: `${a.id}:matter`, matter: a.matter, projectID: a.projectID, kiwiProjectID: kiwiID, activityIDs: [], startedAt: a.startedAt, endedAt: a.endedAt, seconds: 0, sittings: 0, apps: [], documents: [], draft: null };
             byKey.set(key, g);
         }
+        if (a.triggers?.length) triggeredKeys.add(g.id);
         g.activityIDs.push(a.id);
         if (ms(a.endedAt) > ms(g.endedAt)) g.endedAt = a.endedAt;
         g.seconds += spanSeconds(a);
@@ -266,12 +290,44 @@ export function inboxOf(activities: readonly Activity[]): { groups: MatterGroup[
         doc.activityIDs.push(a.id);
         doc.seconds += spanSeconds(a);
     }
-    const all = [...byKey.values()].sort((x, y) => ms(y.startedAt) - ms(x.startedAt));
-    for (const g of all) g.documents.sort((x, y) => y.seconds - x.seconds);
+    const all = [...byKey.values()].sort((x, y) => ms(x.startedAt) - ms(y.startedAt));
+    // `g.documents` stays in chronological order of first sitting (`pending` was sorted oldest-first).
     const { stretches, short } = stretchesOf(rest);
     const work = all.filter((g) => !isPersonal(g.matter));
-    const brief = work.filter((g) => g.seconds < NOISE_SECONDS).map(matterStretch);
-    return { groups: work.filter((g) => g.seconds >= NOISE_SECONDS), stretches, short: [...brief, ...short].sort((x, y) => ms(y.startedAt) - ms(x.startedAt)), personal: all.filter((g) => isPersonal(g.matter)) };
+    const keepsGroup = (g: MatterGroup): boolean => g.seconds >= NOISE_SECONDS || triggeredKeys.has(g.id);
+    const suppressedGroups = work.filter((g) => !rowHasContext(g.activityIDs)).map(matterStretch);
+    const contextualWork = work.filter((g) => rowHasContext(g.activityIDs));
+    const brief = contextualWork.filter((g) => !keepsGroup(g)).map(matterStretch);
+    const visibleStretches = stretches.filter((st) => rowHasContext(st.activityIDs));
+    const suppressedStretches = stretches.filter((st) => !rowHasContext(st.activityIDs));
+    return {
+        groups: contextualWork.filter(keepsGroup),
+        stretches: visibleStretches,
+        short: [...brief, ...short].sort((x, y) => ms(x.startedAt) - ms(y.startedAt)),
+        suppressed: [...suppressedGroups, ...suppressedStretches].sort((x, y) => ms(x.startedAt) - ms(y.startedAt)),
+        personal: all.filter((g) => isPersonal(g.matter)),
+    };
+}
+
+export type FoldedSittings<T> = { kind: "item"; item: T } | { kind: "brief"; items: T[]; seconds: number };
+
+/** Collapse consecutive runs of 2+ brief sittings (without losing total duration) while keeping single brief sittings separate. */
+export function foldBriefSittings<T extends Interval>(items: readonly T[], isBrief: (item: T) => boolean): FoldedSittings<T>[] {
+    const ordered = [...items].sort((a, b) => ms(a.startedAt) - ms(b.startedAt));
+    const out: FoldedSittings<T>[] = [];
+    let run: T[] = [];
+    const flush = (): void => {
+        if (!run.length) return;
+        if (run.length === 1) out.push({ kind: "item", item: run[0] });
+        else out.push({ kind: "brief", items: run, seconds: run.reduce((n, x) => n + Math.max(0, (ms(x.endedAt) - ms(x.startedAt)) / 1000), 0) });
+        run = [];
+    };
+    for (const item of ordered) {
+        if (isBrief(item)) run.push(item);
+        else { flush(); out.push({ kind: "item", item }); }
+    }
+    flush();
+    return out;
 }
 
 /** What the inbox asks a person to review: matter groups and the stretches outside them. */

@@ -12,8 +12,12 @@ import { report } from "./errors";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { desktopCapturer, nativeImage, net, protocol, systemPreferences } from "electron";
+import { desktopCapturer, nativeImage, net, protocol, screen, systemPreferences, type NativeImage } from "electron";
+import { cropRectForDisplay } from "@shared/captureSignals";
 import { isScreenshotName, screenshotsToDelete } from "@shared/model";
+
+export type WindowBounds = { x: number; y: number; width: number; height: number };
+export type ShotResult = { ok: true } | { ok: false; reason: string };
 
 /** The window loads screenshots as lawdie-shot://shot/<name>; registered as privileged before the app is ready. */
 export const SHOT_SCHEME = "lawdie-shot";
@@ -58,29 +62,62 @@ export class Screenshots {
     }
 
     /**
-     * Capture one window (get-windows' id: the CGWindowID on macOS, the HWND on Windows) to `name`. False when it
-     * could not be. Without Screen Recording macOS still answers, with the wallpaper: no permission, no screenshot.
-     * The capture is given CAPTURE_TIMEOUT_MS, and is saved only if `stillInFront` says the window was still the
-     * one in front once it was taken (a private app brought forward meanwhile is never pictured).
+     * Capture one window (get-windows' id: the CGWindowID on macOS, the HWND on Windows) to `name`.
+     * When the OS refuses to offer the window directly, falls back to capturing the matching display
+     * cropped strictly to `bounds`. Still guarded by `stillInFront` before writing.
      */
-    async take(windowID: number, name: string, stillInFront: () => Promise<boolean> = async () => true): Promise<boolean> {
+    async take(windowID: number, name: string, stillInFront: () => Promise<boolean> = async () => true, bounds?: WindowBounds): Promise<ShotResult> {
         const file = this.file(name);
-        if (!file) return false;
-        if (process.platform === "darwin" && systemPreferences.getMediaAccessStatus("screen") !== "granted") return false;
+        if (!file) return { ok: false, reason: "invalid screenshot name" };
+        if (process.platform === "darwin" && systemPreferences.getMediaAccessStatus("screen") !== "granted") {
+            return { ok: false, reason: "Screen Recording permission is off" };
+        }
         try {
             let timer: NodeJS.Timeout | undefined;
             const timeout = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), CAPTURE_TIMEOUT_MS); });
             const sources = await Promise.race([desktopCapturer.getSources({ types: ["window"], thumbnailSize: SIZE, fetchWindowIcons: false }), timeout]).finally(() => clearTimeout(timer));
-            if (!sources) return this.fail("timeout", `window capture took over ${CAPTURE_TIMEOUT_MS / 1000} s`);
+            if (!sources) {
+                this.fail("timeout", `window capture took over ${CAPTURE_TIMEOUT_MS / 1000} s`);
+                return { ok: false, reason: "capture timed out" };
+            }
             const source = sources.find((s) => s.id.split(":")[1] === String(windowID));
-            if (!source || source.thumbnail.isEmpty()) return this.fail(source ? "empty" : "not-found", `window ${windowID} ${source ? "came back empty" : "was not offered"}`);
-            if (!(await stillInFront())) return false;
+            let image: NativeImage | null = source && !source.thumbnail.isEmpty() ? source.thumbnail : null;
+            if (!image && bounds && bounds.width >= 32 && bounds.height >= 32) {
+                image = await this.captureCroppedScreen(bounds);
+            }
+            if (!image || image.isEmpty()) {
+                this.fail(source ? "empty" : "not-found", `window ${windowID} ${source ? "came back empty" : "was not offered"}`);
+                return { ok: false, reason: "window not available" };
+            }
+            if (!(await stillInFront())) return { ok: false, reason: "switched before capture finished" };
             mkdirSync(this.dir, { recursive: true, mode: 0o700 });
-            await writeFile(file, source.thumbnail.toJPEG(QUALITY), { mode: 0o600 });
-            return true;
+            await writeFile(file, image.toJPEG(QUALITY), { mode: 0o600 });
+            return { ok: true };
         } catch (err) {
-            return this.fail("error", err instanceof Error ? err.message : String(err));
+            this.fail("error", err instanceof Error ? err.message : String(err));
+            return { ok: false, reason: "capture failed" };
         }
+    }
+
+    /** Capture the display holding `bounds` and crop strictly to the active window's rectangle. */
+    private async captureCroppedScreen(bounds: WindowBounds): Promise<NativeImage | null> {
+        const display = screen.getDisplayMatching(bounds);
+        const targetSize = {
+            width: Math.min(2560, Math.max(320, Math.round(display.size.width * display.scaleFactor))),
+            height: Math.min(1600, Math.max(200, Math.round(display.size.height * display.scaleFactor))),
+        };
+        let timer: NodeJS.Timeout | undefined;
+        const timeout = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), CAPTURE_TIMEOUT_MS); });
+        const sources = await Promise.race([desktopCapturer.getSources({ types: ["screen"], thumbnailSize: targetSize, fetchWindowIcons: false }), timeout]).finally(() => clearTimeout(timer));
+        if (!sources?.length) return null;
+        const match = sources.find((s) => s.display_id === String(display.id)) ?? (sources.length === 1 ? sources[0] : undefined);
+        if (!match || match.thumbnail.isEmpty()) return null;
+        const imgSize = match.thumbnail.getSize();
+        const rect = cropRectForDisplay(bounds, display.bounds, imgSize);
+        if (!rect) return null;
+        const cropped = match.thumbnail.crop(rect);
+        if (cropped.isEmpty()) return null;
+        return rect.width > SIZE.width ? cropped.resize({ width: SIZE.width, quality: "good" }) : cropped;
     }
 
     /** Delete every screenshot file not in `keep` (and older than a few minutes), never one from before a fresh start (`protectExisting`). */

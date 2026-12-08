@@ -6,6 +6,7 @@ import { money } from "./invoice";
 import type { AppliedBill, AppliedLine } from "./applyRules";
 import type { InvoiceTerms, Workspace } from "./model";
 import { hoursText } from "./billingMode";
+import { lineDateSpan } from "./dateRange";
 
 const esc = (s: string): string => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
@@ -92,7 +93,7 @@ export function timeSheetHtml(w: Workspace, terms: InvoiceTerms, logo: string | 
     const body = rows.map((l) => `<tr><td>${l.date}</td><td>${esc(l.timekeeper)}</td><td class="num">${hoursText(l.hours)}</td><td class="num">${money(l.rate)}</td><td class="num">${l.noCharge ? `<span class="nc">No charge</span>` : money(l.amount)}</td><td>${esc(l.narrative)}${l.note ? `<br /><span class="nc">${esc(l.note)}</span>` : ""}</td></tr>`).join("");
     return page(`Time detail ${terms.matter}`, `${head(terms, logo)}
 <h1>Time detail: ${esc(who)}</h1>
-<p class="sub">${esc(terms.matter)} ${esc(terms.matterName)} · ${rows[0]?.date ?? ""}<br />${esc(rulesLine(w, terms, bill) ?? "Generic: standard rates, no client rules applied")}</p>
+<p class="sub">${esc(terms.matter)} ${esc(terms.matterName)} · ${lineDateSpan(rows)}<br />${esc(rulesLine(w, terms, bill) ?? "Generic: standard rates, no client rules applied")}</p>
 <table><thead><tr><th>Date</th><th>Timekeeper</th><th class="num">Hours</th><th class="num">Rate</th><th class="num">Amount</th><th>Description</th></tr></thead>
 <tbody>${body}<tr class="total"><td colspan="2">Total</td><td class="num">${hoursText(t.hours)}${t.billedHours !== t.hours ? ` <span class="nc">(${hoursText(t.billedHours)} billed)</span>` : ""}</td><td></td><td class="num">${money(t.fees)}</td><td></td></tr></tbody></table>`, "sheet");
 }

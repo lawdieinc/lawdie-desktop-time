@@ -1,3 +1,4 @@
+import type { DelegationsState } from "./delegations";
 import { prepareImportedKeep, validateFeedState, type FeedState, type SourceRef } from "./feed";
 import { excludedCallApp } from "./calls";
 import { isProduct, type Product } from "./kiwi";
@@ -319,10 +320,15 @@ export type Draft = { text: string; source: DraftSource };
 export const DRAFT_MAX = 500;
 const draftValid = (d: Draft | null | undefined): boolean => d == null || (typeof d.text === "string" && d.text.length > 0 && d.text.length <= DRAFT_MAX && DRAFT_SOURCES.has(d.source));
 
-/** What one sitting was, in a line, written by Kiwi's model from what capture saw (src/shared/summaries.ts); `screenshot` when a screenshot was read too. */
+/** What one sitting was, in a line (or 2–3 sentences for longer work), written by Kiwi's model from what capture saw (src/shared/summaries.ts); `screenshot` when a screenshot was read too. */
 export type SittingSummary = { text: string; source: "kiwi" | "sample"; screenshot?: true };
-export const SUMMARY_MAX = 200;
+export const SUMMARY_MAX = 600;
 const summaryValid = (x: SittingSummary | null | undefined): boolean => x == null || (typeof x.text === "string" && x.text.length > 0 && x.text.length <= SUMMARY_MAX && (x.source === "kiwi" || x.source === "sample") && (x.screenshot == null || x.screenshot === true));
+
+/** Billable event triggers detected during capture (never blocks keeping when absent). */
+export type ActivityTrigger = "saved" | "composed" | "sent";
+const ACTIVITY_TRIGGERS = new Set<unknown>(["saved", "composed", "sent"]);
+export const SHOT_ERROR_MAX = 120;
 
 export type RunningTimer = {
     description: string;
@@ -366,6 +372,12 @@ export type Activity = {
     screenText?: string | null;
     /** Screenshot files of the window (names, in the screenshots folder beside the workspace), with "Take screenshots" on. Never synced. */
     screenshots?: string[];
+    /** Why a screenshot could not be taken for this sitting, when screenshots are on. Never synced. */
+    shotError?: string;
+    /** Billable event triggers observed on this sitting (document save, email compose/send). */
+    triggers?: ActivityTrigger[];
+    /** Read-only email sitting: kept in the local log for visibility, excluded from To review and sync. */
+    mailReadOnly?: true;
     startedAt: string;
     endedAt: string;
     endedBy: string;
@@ -424,6 +436,8 @@ export type Preferences = {
     importMeetings?: boolean;
     /** Fetch Teams transcripts of those meetings, kept on this computer. Absent is off. */
     meetingTranscripts?: boolean;
+    /** Follow same-domain delegated email chains where you are CC'd (src/shared/delegations.ts). Absent is off. */
+    followDelegations?: boolean;
     /** When the welcome was finished or skipped (src/shared/onboarding.ts). Absent on a workspace nobody has used: the welcome shows. */
     onboardedAt?: string | null;
     /** Hours are billed and shown in tenths of an hour or quarter hours (src/shared/billingMode.ts). Absent is tenths. */
@@ -492,6 +506,8 @@ export type Workspace = {
     billingClient?: string | null;
     /** Calendar meetings and their transcripts (src/shared/meetings.ts). Local only; never synced. */
     meetings?: MeetingsState | null;
+    /** Delegated email chains awaiting review or already reviewed (src/shared/delegations.ts). Local only; never synced. */
+    delegations?: DelegationsState | null;
 };
 
 export const DEFAULT_EXCLUSIONS = [
@@ -1334,6 +1350,7 @@ export function deleteEntry(w: Workspace, id: string): void {
     for (const a of w.activities) if (from.has(a.id)) { a.disposition = "pending"; delete a.reviewedAt; }
     // The evidence capture made for it goes with it; keeping the activity again makes it anew.
     if (w.evidence) for (const a of from) if (a && w.evidence[a] && (entry.sources ?? []).some((s) => s.id === a)) { delete w.evidence[a]; delete w.evidence[`${a}:transcript`]; }
+    for (const d of w.delegations?.list ?? []) if (d.keptEntryID === id) { d.status = "pending"; d.keptEntryID = null; }
     for (const t of w.sync?.targets ?? []) if (!t.deletedEntryIDs.includes(id)) t.deletedEntryIDs.push(id);
 }
 
@@ -1342,7 +1359,7 @@ export function deleteEntry(w: Workspace, id: string): void {
 // ---------------------------------------------------------------------------
 
 /** `call`: a call is going on (in front or behind), so no input is not idle. */
-export type Observation = { app: string; ownerID: string; title: string | null; document?: DocumentInfo | null; screenText?: string | null; isSelf?: boolean; call?: boolean } | null;
+export type Observation = { app: string; ownerID: string; title: string | null; document?: DocumentInfo | null; screenText?: string | null; isSelf?: boolean; call?: boolean; mailMode?: "compose" | "read"; triggers?: ActivityTrigger[] } | null;
 
 export const SCREEN_TEXT_MAX = 600;
 
@@ -1416,6 +1433,19 @@ export function cleanDocument(raw: DocumentInfo | null | undefined): DocumentInf
 const sameDocument = (a: DocumentInfo | null | undefined, b: DocumentInfo | null | undefined) =>
     (a?.name ?? null) === (b?.name ?? null) && (a?.path ?? null) === (b?.path ?? null);
 
+function addTrigger(a: Activity, trigger: ActivityTrigger): void {
+    const list = a.triggers ?? [];
+    if (!list.includes(trigger) && list.length < 5) a.triggers = [...list, trigger];
+}
+
+/** Record a billable trigger on the current or pending activity matching `id`. */
+export function markActivityTrigger(w: Workspace, id: string, trigger: ActivityTrigger): boolean {
+    const a = w.currentActivity?.id === id ? w.currentActivity : w.activities.find((x) => x.id === id && x.disposition === "pending");
+    if (!a) return false;
+    addTrigger(a, trigger);
+    return true;
+}
+
 /** One sample of the foreground. Bounds are wall-clock timestamps; no interval spans an unobserved gap. */
 export function observe(w: Workspace, foreground: Observation, now: number, idleSeconds: number, suspended = false): void {
     // The login window in front is the lock screen (after a wake, before the password): never work.
@@ -1457,10 +1487,16 @@ export function observe(w: Workspace, foreground: Observation, now: number, idle
     const safeTitle = w.preferences.captureTitles ? foreground.title : null;
     const document = w.preferences.captureDocuments ? cleanDocument(foreground.document) : null;
     const screenText = w.preferences.captureScreenText ? cleanScreenText(foreground.screenText) : null;
+    const mail = isMail(foreground.ownerID);
+    const nextReadOnly = mail && foreground.mailMode === "read" ? true : undefined;
+    const nextTriggers: ActivityTrigger[] = [...(foreground.triggers ?? [])];
+    if (mail && foreground.mailMode === "compose" && !nextTriggers.includes("composed")) nextTriggers.push("composed");
     const current = w.currentActivity;
     if (current) {
         const lastSeen = ms(current.endedAt);
         if (now - lastSeen > GAP_SECONDS * 1000 || now < lastSeen) closeActivity(w, lastSeen, "gap");
+        // Never merge read-only email time into compose time (or vice versa).
+        else if ((current.mailReadOnly === true) !== (nextReadOnly === true)) closeActivity(w, now, "switched", foreground.app);
         // A blank title ("", titles on) in the same app is the OS not saying, not a new
         // window: Finder flickered "Downloads" → "" → "Downloads" every sample and cut a
         // minute into 5-second pieces (2026-10-23). Titles off (null) is not blank.
@@ -1471,7 +1507,13 @@ export function observe(w: Workspace, foreground: Observation, now: number, idle
         else if (document && current.document && !sameDocument(current.document, document)) closeActivity(w, now, "switched", foreground.app);
     }
     if (!w.currentActivity) {
-        w.currentActivity = { id: uuid(), app: foreground.app, ownerID: foreground.ownerID, title: safeTitle, document, ...(screenText ? { screenText } : {}), startedAt: iso(now), endedAt: iso(now), endedBy: "switched", disposition: "pending" };
+        w.currentActivity = {
+            id: uuid(), app: foreground.app, ownerID: foreground.ownerID, title: safeTitle, document,
+            ...(screenText ? { screenText } : {}),
+            ...(nextReadOnly ? { mailReadOnly: true as const } : {}),
+            ...(nextTriggers.length ? { triggers: nextTriggers.slice(0, 5) } : {}),
+            startedAt: iso(now), endedAt: iso(now), endedBy: "switched", disposition: "pending",
+        };
     } else {
         w.currentActivity.endedAt = iso(now);
         if (safeTitle && w.currentActivity.title === "") w.currentActivity.title = safeTitle;
@@ -1479,6 +1521,7 @@ export function observe(w: Workspace, foreground: Observation, now: number, idle
         // The latest text read stands for the segment, as an Office excerpt does (2026-11-22: a sitting should say what was
         // worked on, and a long one moves on from its first screen). Scrolling is still not other work: it never splits.
         if (screenText) w.currentActivity.screenText = screenText;
+        for (const t of nextTriggers) addTrigger(w.currentActivity, t);
     }
     if (!foreground.call && idleSeconds >= IDLE_FLAG_SECONDS) flagIdle(w.currentActivity, now - idleSeconds * 1000, now);
 }
@@ -1499,10 +1542,10 @@ function flagIdle(a: Activity, from: number, now: number): void {
 // ---------------------------------------------------------------------------
 
 /** The first screenshot of a segment once it has lasted this long (a glance gets none), then one every SCREENSHOT_EVERY_MS. */
-export const SCREENSHOT_SETTLE_MS = 20_000;
-export const SCREENSHOT_EVERY_MS = 5 * 60_000;
-/** At most this many per segment (over four hours at one every five minutes). */
-export const SCREENSHOTS_MAX = 48;
+export const SCREENSHOT_SETTLE_MS = 5_000;
+export const SCREENSHOT_EVERY_MS = 2 * 60_000;
+/** At most this many per segment (four hours at one every two minutes). */
+export const SCREENSHOTS_MAX = 120;
 /** "<activity id>-<epoch ms>.jpg": no dots or slashes in the id, so a name is never a path. */
 const SHOT_NAME = /^[A-Za-z0-9-]{1,64}-\d{13}\.jpg$/;
 export const isScreenshotName = (name: unknown): name is string => typeof name === "string" && SHOT_NAME.test(name);
@@ -1526,6 +1569,19 @@ export function addScreenshot(w: Workspace, name: string): boolean {
     const a = w.currentActivity?.id === id ? w.currentActivity : w.activities.find((x) => x.id === id && x.disposition === "pending");
     if (!a || (a.screenshots ?? []).length >= SCREENSHOTS_MAX) return false;
     a.screenshots = [...(a.screenshots ?? []), name];
+    delete a.shotError;
+    return true;
+}
+
+/** Record why a screenshot could not be taken for the segment when it still has no screenshots. */
+export function setScreenshotError(w: Workspace, name: string, reason: string): boolean {
+    if (!isScreenshotName(name)) return false;
+    const text = reason.trim().slice(0, SHOT_ERROR_MAX);
+    if (!text) return false;
+    const id = name.slice(0, -18);
+    const a = w.currentActivity?.id === id ? w.currentActivity : w.activities.find((x) => x.id === id && x.disposition === "pending");
+    if (!a || (a.screenshots?.length ?? 0) > 0) return false;
+    a.shotError = text;
     return true;
 }
 
@@ -1677,12 +1733,13 @@ const localDayOf = (isoText: string): string => { const d = new Date(isoText); r
  * Pending activities as stretches: consecutive sittings in the same app on the same
  * document (or title; any message, in a mail app), on the same day, with gaps under STRETCH_GAP_MS, become one — even
  * with other documents' sittings in between, which is how real work goes. Stretches under
- * NOISE_SECONDS are returned apart, to be dismissed in one go. Newest first.
+ * NOISE_SECONDS are returned apart, to be dismissed in one go. Oldest first (chronological).
  */
 export function stretchesOf(activities: readonly Activity[], gapMs = STRETCH_GAP_MS, noiseSeconds = NOISE_SECONDS): { stretches: Stretch[]; short: Stretch[] } {
-    const pending = activities.filter((a) => a.disposition === "pending").sort((a, b) => ms(a.startedAt) - ms(b.startedAt));
+    const pending = activities.filter((a) => a.disposition === "pending" && !a.mailReadOnly).sort((a, b) => ms(a.startedAt) - ms(b.startedAt));
     const open = new Map<string, Stretch>();
     const all: Stretch[] = [];
+    const triggered = new Set<string>();
     for (const a of pending) {
         const key = a.mergeKey ? `merge:${a.mergeKey}` : stretchKey(a);
         const last = open.get(key);
@@ -1694,15 +1751,17 @@ export function stretchesOf(activities: readonly Activity[], gapMs = STRETCH_GAP
             last.endedBy = a.endedBy;
             last.endedTo = a.endedTo;
             last.draft ??= a.draft ?? null;
+            if (a.triggers?.length) triggered.add(last.id);
             continue;
         }
         const mail = isMail(a.ownerID);
         const fresh: Stretch = { id: a.id, app: a.app, ownerID: a.ownerID, name: a.meeting?.subject ?? (mail ? a.app : a.document?.name ?? a.title ?? a.app), document: mail ? null : a.document ?? null, activityIDs: [a.id], startedAt: a.startedAt, endedAt: a.endedAt, seconds: seconds(a), sittings: 1, endedBy: a.endedBy, ...(a.endedTo ? { endedTo: a.endedTo } : {}), draft: a.draft ?? null };
+        if (a.triggers?.length) triggered.add(fresh.id);
         open.set(key, fresh);
         all.push(fresh);
     }
-    all.sort((x, y) => ms(y.startedAt) - ms(x.startedAt));
-    return { stretches: all.filter((st) => st.seconds >= noiseSeconds), short: all.filter((st) => st.seconds < noiseSeconds) };
+    all.sort((x, y) => ms(x.startedAt) - ms(y.startedAt));
+    return { stretches: all.filter((st) => st.seconds >= noiseSeconds || triggered.has(st.id)), short: all.filter((st) => st.seconds < noiseSeconds && !triggered.has(st.id)) };
 }
 
 // ---------------------------------------------------------------------------
@@ -1741,7 +1800,7 @@ export function syncRequest(w: Workspace, appVersion: string, timeZone: string |
         app_version: appVersion,
         ...(w.feed ? { import_workspace_id: w.feed.workspaceID } : {}),
         time_zone: timeZone,
-        activities: w.activities.filter((a) => !a.origin && !isPersonal(a.matter) && !admin.has(a.id)).map((a) => ({ id: a.id, app: a.app, bundle_id: a.ownerID, title: a.title, document_name: a.document?.name ?? null, document_path: a.document?.path ?? null, excerpt: a.document?.excerpt ?? null, started_at: a.startedAt, ended_at: a.endedAt, seconds: Math.round(seconds(a)), ended_by: a.endedBy, disposition: a.disposition })),
+        activities: w.activities.filter((a) => !a.origin && !isPersonal(a.matter) && !a.mailReadOnly && !admin.has(a.id)).map((a) => ({ id: a.id, app: a.app, bundle_id: a.ownerID, title: a.title, document_name: a.document?.name ?? null, document_path: a.document?.path ?? null, excerpt: a.document?.excerpt ?? null, started_at: a.startedAt, ended_at: a.endedAt, seconds: Math.round(seconds(a)), ended_by: a.endedBy, disposition: a.disposition })),
         // Only settled entries: a suggestion not yet confirmed, an entry a client sent back and not yet fixed, or a
         // dismissed one is not time to bill. One sent earlier stays as it was there until it is settled again.
         entries: w.entries.filter(syncableEntry).map((e) => {
@@ -1818,12 +1877,17 @@ const narrativeValid = (e: TimeEntry): boolean =>
     (e.parts == null || (Array.isArray(e.parts) && e.parts.every((p) => p && typeof p.text === "string" && Array.isArray(p.evidence) && p.evidence.every((id) => typeof id === "string")))) &&
     (e.sources == null || (Array.isArray(e.sources) && e.sources.every((x) => x && typeof x.id === "string" && typeof x.kind === "string" && typeof x.label === "string")));
 
+const DELEGATION_STATUSES = new Set<unknown>(["pending", "kept", "dismissed"]);
+const delegationsValid = (d: Workspace["delegations"]): boolean =>
+    d == null || (validIso(d.since) && Array.isArray(d.list) && d.list.every((c) => !!c && typeof c.id === "string" && validIso(c.sentAt) && typeof c.delegate?.email === "string" && Array.isArray(c.recipients) && DELEGATION_STATUSES.has(c.status) && Array.isArray(c.linkedActivityIDs)));
+
 /** Throws on anything that would make the engine misbehave; a corrupt file is preserved, never repaired. */
 export function validate(w: Workspace): Workspace {
     const p = w.preferences;
     validateFeedState(w);
     const ok =
         w.schemaVersion === SCHEMA_VERSION &&
+        delegationsValid(w.delegations) &&
         w.entries.every(narrativeValid) &&
         (w.evidence == null || (typeof w.evidence === "object" && !Array.isArray(w.evidence) && Object.entries(w.evidence).every(([k, v]) => !!v && typeof v === "object" && v.id === k && typeof v.kind === "string"))) &&
         (w.clientRules == null || rulesValid(w.clientRules.rules)) &&
@@ -1841,7 +1905,7 @@ export function validate(w: Workspace): Workspace {
         billingValid(w.billing) && invoicesValid(w.invoices) &&
         w.entries.every((e) => (e.admin == null || typeof e.admin === "boolean") && validIso(e.startedAt) && validIso(e.endedAt) && ms(e.endedAt) > ms(e.startedAt) && Number.isFinite(e.hourlyRate) && e.hourlyRate >= 0 && (e.sittings == null || (Array.isArray(e.sittings) && sittingsValid(e))) && (e.activityIDs == null || Array.isArray(e.activityIDs)) && (e.drafted == null || DRAFT_SOURCES.has(e.drafted)) && shotsValid(e.screenshots, SCREENSHOTS_MAX * 20) && (e.hours == null || (Number.isFinite(e.hours) && e.hours >= 0 && e.hours <= 24))) &&
         (w.rulebooks == null || (Array.isArray(w.rulebooks) && w.rulebooks.every((r) => r && typeof r.clientId === "string" && Array.isArray(r.rules)))) &&
-        w.activities.every((a) => validIso(a.startedAt) && validIso(a.endedAt) && ms(a.endedAt) >= ms(a.startedAt) && DISPOSITIONS.has(a.disposition) && (a.reviewedAt == null || validIso(a.reviewedAt)) && (a.matter == null || (typeof a.matter === "string" && a.matter.length <= MATTER_MAX)) && (a.matterBy == null || a.matterBy === "ai" || a.matterBy === "person") && (a.timeEdited == null || a.timeEdited === true) && (a.billHours == null || (Number.isFinite(a.billHours) && a.billHours > 0 && a.billHours <= 24)) && draftValid(a.draft) && summaryValid(a.summary) && (a.mergeKey == null || typeof a.mergeKey === "string") && (a.separateFrom == null || (Array.isArray(a.separateFrom) && a.separateFrom.length <= 20)) && (a.description == null || (typeof a.description === "string" && a.description.length <= DRAFT_MAX)) && (a.screenText == null || (typeof a.screenText === "string" && a.screenText.length <= SCREEN_TEXT_MAX)) && shotsValid(a.screenshots, SCREENSHOTS_MAX) && (a.endedTo == null || typeof a.endedTo === "string") && (a.idle == null || (Array.isArray(a.idle) && a.idle.every((i) => validIso(i.startedAt) && validIso(i.endedAt)))) && (a.document == null || (typeof a.document.name === "string" && a.document.name.length > 0 && (a.document.excerpt ?? "").length <= EXCERPT_MAX))) &&
+        w.activities.every((a) => validIso(a.startedAt) && validIso(a.endedAt) && ms(a.endedAt) >= ms(a.startedAt) && DISPOSITIONS.has(a.disposition) && (a.reviewedAt == null || validIso(a.reviewedAt)) && (a.matter == null || (typeof a.matter === "string" && a.matter.length <= MATTER_MAX)) && (a.matterBy == null || a.matterBy === "ai" || a.matterBy === "person") && (a.timeEdited == null || a.timeEdited === true) && (a.billHours == null || (Number.isFinite(a.billHours) && a.billHours > 0 && a.billHours <= 24)) && draftValid(a.draft) && summaryValid(a.summary) && (a.mergeKey == null || typeof a.mergeKey === "string") && (a.separateFrom == null || (Array.isArray(a.separateFrom) && a.separateFrom.length <= 20)) && (a.description == null || (typeof a.description === "string" && a.description.length <= DRAFT_MAX)) && (a.screenText == null || (typeof a.screenText === "string" && a.screenText.length <= SCREEN_TEXT_MAX)) && shotsValid(a.screenshots, SCREENSHOTS_MAX) && (a.shotError == null || (typeof a.shotError === "string" && a.shotError.length > 0 && a.shotError.length <= SHOT_ERROR_MAX)) && (a.triggers == null || (Array.isArray(a.triggers) && a.triggers.length <= 5 && a.triggers.every((t) => ACTIVITY_TRIGGERS.has(t)))) && (a.mailReadOnly == null || a.mailReadOnly === true) && (a.endedTo == null || typeof a.endedTo === "string") && (a.idle == null || (Array.isArray(a.idle) && a.idle.every((i) => validIso(i.startedAt) && validIso(i.endedAt)))) && (a.document == null || (typeof a.document.name === "string" && a.document.name.length > 0 && (a.document.excerpt ?? "").length <= EXCERPT_MAX))) &&
         (!w.timer || (validIso(w.timer.startedAt) && validIso(w.timer.lastHeartbeat) && ms(w.timer.lastHeartbeat) >= ms(w.timer.startedAt))) &&
         (!w.sync || (Array.isArray(w.sync.targets) && w.sync.targets.length > 0 && new Set(w.sync.targets.map((t) => t.product)).size === w.sync.targets.length &&
             w.sync.targets.every((t) => isProduct(t.product) && typeof t.serverURL === "string" && t.serverURL.length > 0 && typeof t.deviceID === "string" && t.deviceID.length > 0 && Array.isArray(t.deletedEntryIDs))));

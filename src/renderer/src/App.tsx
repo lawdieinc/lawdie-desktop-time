@@ -1,10 +1,12 @@
 import { createPortal } from "react-dom";
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { createSharer, type AppState } from "@shared/state";
-import type { SittingSummary } from "@shared/model";
+import type { ActivityTrigger, SittingSummary } from "@shared/model";
+import { defaultDelegationDescription, type DelegatedChain } from "@shared/delegations";
 import { importedRemaining } from "@shared/feed";
 import { IDLE_FLAG_SECONDS, MATTER_MAX, NOISE_SECONDS, existingMatter, isPersonal, ADMIN, descriptionOf, keptMatch, sameDayEntry, endedText, idleSeconds, PERSONAL, SCREEN_TEXT_MAX, TEXT_SIZES, screenshotTime, STRETCH_GAP_MS, intervals, seconds as entrySeconds, secondsWithin, type Activity, type DraftSource, type Interval, type PrivateStretch, type ClientRulebook, type KeepInput, type Project, type Stretch, type TimeEntry, type Workspace } from "@shared/model";
-import { captureHint, describeItem, inboxOf, knownMatters, matterStretch, sittingLine, toReview, type MatterGroup } from "@shared/matters";
+import { captureHint, describeItem, foldBriefSittings, hasUsefulContext, inboxOf, knownMatters, matterStretch, sittingLine, toReview, type MatterGroup } from "@shared/matters";
+import { SUMMARY_MIN_SECONDS } from "@shared/summaries";
 import { MATTER_ORDERS, matterOrderOf, matterUse, orderMatters, type MatterOrder } from "@shared/matterOrder";
 import { DESTINATION_LABELS, PRODUCTS, destinationLabel, pairHint, productsFor, type Destination, type Product } from "@shared/kiwi";
 import { ago, clock, dayLabel, duration, spanLabel, timeBlock } from "@shared/format";
@@ -19,7 +21,8 @@ import { Menu, TourStepContext } from "./Menu";
 import { ApplyRulesMenu, BillingMenu, BillingSettings, EntryChanges, NEW_RULEBOOK, TotalsLine, inlineNarrative } from "./Billing";
 import { rulebooksOf } from "@shared/invoice";
 import { applyRules, linesByEntry, type AppliedBill, type AppliedLine } from "@shared/applyRules";
-import { money as dollars, shortName } from "@shared/invoice";
+import { money as dollars, longDate, shortName } from "@shared/invoice";
+import { firstOf, inDateRange, lastOf, monthOf, periodRange, prevMonth, type PeriodPreset } from "@shared/dateRange";
 import wordmark from "../../../resources/brand/lawdie-wordmark.png";
 
 import mark from "../../../resources/brand/lawdie-mark.png";
@@ -138,7 +141,7 @@ export function App(): ReactNode {
         if (takeTour) startTour();
     };
     const connected = w.sync !== null;
-    const pending = toReview(w.activities); // no hook: this sits after the early return above
+    const pending = toReview(w.activities) + (w.delegations?.list.filter((d) => d.status === "pending").length ?? 0); // no hook: this sits after the early return above
 
     return (
         <NoticeContext.Provider value={notify}>
@@ -205,7 +208,7 @@ export function App(): ReactNode {
                     )}
                     {state.loadFailed ? (
                         <Panel><Empty title="Your workspace needs attention" detail="Time Capture could not read the workspace. The original file is preserved." /></Panel>
-                    ) : route === "today" ? <Today w={w} now={viewNow(w, now)} onRules={openRules} tutorial={tour !== null} focus={focusOn("today")} onFocused={focused} /> : route === "rules" ? <ClientRulesView w={w} bookKey={rulesView.book} focusRule={rulesView.rule} day={dayKey(viewNow(w, now))} onBack={() => setRoute("today")} /> : route === "activity" ? <ActivityView w={w} state={state} tutorial={tutorial} focus={focusOn("activity")} onFocused={focused} /> : route === "matters" ? <MattersView w={w} now={now} onReview={() => setRoute("activity")} focus={focusOn("matters")} onFocused={focused} /> : <Settings state={state} now={now} onRules={openRules} onTour={startTour} onWelcome={() => setWelcome(true)} onWhatsNew={() => setWhatsNew(true)} />}
+                    ) : route === "today" ? <Today w={w} now={viewNow(w, now)} onRules={openRules} tutorial={tour !== null} focus={focusOn("today")} onFocused={focused} /> : route === "rules" ? <ClientRulesView w={w} bookKey={rulesView.book} focusRule={rulesView.rule} day={dayKey(viewNow(w, now))} onBack={() => setRoute("today")} /> : route === "activity" ? <ActivityView w={w} state={state} today={dayKey(viewNow(w, now))} tutorial={tutorial} focus={focusOn("activity")} onFocused={focused} /> : route === "matters" ? <MattersView w={w} now={now} onReview={() => setRoute("activity")} focus={focusOn("matters")} onFocused={focused} /> : <Settings state={state} now={now} onRules={openRules} onTour={startTour} onWelcome={() => setWelcome(true)} onWhatsNew={() => setWhatsNew(true)} />}
                 </div>
             </main>
             {toasts.length > 0 && (
@@ -273,13 +276,13 @@ function Today({ w, now, onRules, tutorial = false, focus = null, onFocused = ()
         reveal(focus.entry);
     }, [focus?.n]); // eslint-disable-line react-hooks/exhaustive-deps
     const { start, end, label } = rangeBounds(range, now, from, to);
-    const entries = w.entries.filter((e) => Date.parse(e.startedAt) < end && Date.parse(e.endedAt) > start).sort((a, b) => (a.startedAt < b.startedAt ? 1 : -1));
+    const entries = w.entries.filter((e) => Date.parse(e.startedAt) < end && Date.parse(e.endedAt) > start).sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt));
     const tracked = sumHours(entries, start, end);
     // Billable time is what goes on the bill: kept entries, not a suggestion or a flag still waiting for Rosa.
     const billable = sumHours(entries.filter((e) => e.billable && (!e.status || e.status === "draft")), start, end);
-    const pending = toReview(w.activities);
+    const pending = toReview(w.activities) + (w.delegations?.list.filter((d) => d.status === "pending").length ?? 0);
     const waiting = entries.filter((e) => e.status === "suggested" || e.status === "flagged").length;
-    // Grouped by day, newest first; a day's figure is only what fell inside the range.
+    // Grouped by day, oldest first; a day's figure is only what fell inside the range.
     const days = new Map<string, TimeEntry[]>();
     for (const e of entries) { const k = dayKey(Date.parse(e.startedAt)); if (!days.has(k)) days.set(k, []); days.get(k)!.push(e); }
     const byProject = new Map<string, number>();
@@ -347,7 +350,7 @@ function Today({ w, now, onRules, tutorial = false, focus = null, onFocused = ()
                     <strong>{range === "today" ? "Your day, in focus" : "Entries"}</strong>
                     <span className="row gap">
                         <span className="eyebrow">{label}</span>
-                        <button type="button" className="quiet" disabled={entries.length === 0} title="Project, date, hours and description of each kept entry shown here" onClick={() => void window.lawdie.exportCsv(entries.map((e) => e.id), `Lawdie time ${dayKey(start || Date.parse(entries[entries.length - 1]?.startedAt ?? new Date(now).toISOString()))} to ${dayKey(end - 1)}.csv`)}>Export CSV</button>
+                        <button type="button" className="quiet" disabled={entries.length === 0} title="Project, date, hours and description of each kept entry shown here" onClick={() => void window.lawdie.exportCsv(entries.map((e) => e.id), `Lawdie time ${dayKey(start || Date.parse(entries[0]?.startedAt ?? new Date(now).toISOString()))} to ${dayKey(end - 1)}.csv`)}>Export CSV</button>
                     </span>
                 </div>
                 {adding && <AddEntryForm w={w} day={dayKey(now)} onClose={() => setAdding(false)} />}
@@ -375,7 +378,7 @@ function Today({ w, now, onRules, tutorial = false, focus = null, onFocused = ()
                             <section className="entry-group">
                                 <GroupHead title="Personal" tip="Personal time stays on this Mac. It is never billed or synced."
                                     total={duration(privatesOf(k).reduce((s, x) => s + (Date.parse(x.endedAt) - Date.parse(x.startedAt)) / 1000, 0))} totalTip="Not billed." />
-                                {[...privatesOf(k)].sort((a, b) => (a.startedAt < b.startedAt ? 1 : -1)).map((x) => <PrivateRow key={x.key} item={x} />)}
+                                {[...privatesOf(k)].sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt)).map((x) => <PrivateRow key={x.key} item={x} />)}
                             </section>
                         )}
                     </div>
@@ -417,7 +420,7 @@ function EntryRow({ entry, w, lines, book = null, onRules = () => undefined }: {
     );
 }
 
-/** A day's entries by matter, in the list's order: each matter in the order its newest entry appears, then
+/** A day's entries by matter, in the list's order: each matter in the order its earliest entry appears, then
  *  "No matter yet". Inside a group the entries keep their order. */
 function matterGroups(w: Workspace, list: readonly TimeEntry[]): EntryGroup[] {
     const groups = new Map<string, EntryGroup>();
@@ -466,10 +469,10 @@ function GroupHead({ title, tip, total, totalTip, project }: { title: string; ti
 
 // ---------------------------------------------------------------------------
 
-const SORTS = { newest: "Newest first", oldest: "Oldest first", longest: "Longest first", name: "Name A–Z" } as const;
+const SORTS = { oldest: "Oldest first", newest: "Newest first", longest: "Longest first", name: "Name A–Z" } as const;
 type SortBy = keyof typeof SORTS;
 
-/** A list in the order picked: by when it was last worked on, by time, or by name. */
+/** A list in the order picked: chronologically (oldest or newest first), by time, or by name. */
 function sortBy<T>(items: readonly T[], by: SortBy, key: (item: T) => { at: string; seconds: number; name: string }): T[] {
     return [...items].sort((x, y) => {
         const a = key(x), b = key(y);
@@ -488,11 +491,17 @@ const PAGE_ROWS = 50;
 /** Drawn again only when what it is given changes, never for the window's once-a-second clock: with thousands of rows that was the window's whole time (2026-11-15). */
 const ActivityView = memo(ActivityScreen);
 
-function ActivityScreen({ w, state, tutorial = null, focus = null, onFocused = () => undefined }: { w: Workspace; state: AppState; tutorial?: Tutorial | null; focus?: Focus<"activity"> | null; onFocused?: () => void }): ReactNode {
+function ActivityScreen({ w, state, today, tutorial = null, focus = null, onFocused = () => undefined }: { w: Workspace; state: AppState; today: string; tutorial?: Tutorial | null; focus?: Focus<"activity"> | null; onFocused?: () => void }): ReactNode {
     const [filter, setFilter] = useState<"pending" | "kept" | "dismissed" | "all">("pending");
-    const [sort, setSort] = useState<SortBy>("newest");
+    const [period, setPeriod] = useState<PeriodPreset>("all");
+    const [from, setFrom] = useState(() => firstOf(prevMonth(monthOf(today))));
+    const [to, setTo] = useState(() => lastOf(prevMonth(monthOf(today))));
+    const dateRange = useMemo(() => periodRange(period, today, { from, to }), [period, today, from, to]);
+    const [sort, setSort] = useState<SortBy>("oldest");
     // A list is drawn a page at a time; changing the tab or the order starts again at the first page.
     const [shown, setShown] = useState(PAGE_ROWS);
+    const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
+    const setPeriodAndReset = (next: PeriodPreset): void => { setPeriod(next); setShown(PAGE_ROWS); setTicked(new Set()); };
     const more = { onMore: () => setShown((n) => n + PAGE_ROWS), onAll: () => setShown(Number.MAX_SAFE_INTEGER) };
     const [reviewing, setReviewing] = useState<{ stretch: Stretch; matter: string | null; description: string } | null>(null);
     const [addingTime, setAddingTime] = useState(false);
@@ -505,18 +514,7 @@ function ActivityScreen({ w, state, tutorial = null, focus = null, onFocused = (
     const keepSample = async (): Promise<boolean> => { notify("That was the tutorial's sample: nothing was saved. A real stretch becomes an entry on the Time screen."); return true; };
     const [open, setOpen] = useState<Record<string, boolean>>({});
     const toggle = (id: string): void => setOpen((o) => ({ ...o, [id]: !o[id] }));
-    // A row found by search: To review, the row unfolded, scrolled to.
-    useEffect(() => {
-        if (!focus) return;
-        setFilter("pending");
-        // The row may be past the page drawn so far.
-        const at = pendingRows.findIndex((r) => ("group" in r ? r.group.id : r.stretch.id) === focus.row);
-        setShown((n) => Math.max(n, at + 1));
-        setOpen((o) => ({ ...o, [focus.row]: true }));
-        onFocused();
-        reveal(focus.row);
-    }, [focus?.n]); // eslint-disable-line react-hooks/exhaustive-deps
-    const { groups, stretches, short, personal } = useMemo(() => inboxOf(w.activities), [w.activities]);
+    const { groups, stretches, short, suppressed, personal } = useMemo(() => inboxOf(w.activities), [w.activities]);
     // Time moved onto a matter lands inside that matter's row: the row unfolds so the move can be seen.
     const [moved, setMoved] = useState<string | null>(null);
     useEffect(() => {
@@ -527,13 +525,31 @@ function ActivityScreen({ w, state, tutorial = null, focus = null, onFocused = (
     const onMoved = (ids: string[]): void => setMoved(ids[0] ?? null);
     // Opening the inbox freshens it; the main process skips this when it ran in the last ten minutes.
     useEffect(() => { if (w.preferences.suggestMatters) void window.lawdie.suggestMatters(); }, [w.preferences.suggestMatters]);
-    // Matters and stretches are one list, so the newest work is on top whether or not it has a matter yet.
-    const pendingRows = useMemo(() => sortBy([...groups.map((g) => ({ group: g })), ...stretches.map((st) => ({ stretch: st }))], sort,
-        (r) => "group" in r ? { at: r.group.endedAt, seconds: r.group.seconds, name: r.group.matter } : { at: r.stretch.endedAt, seconds: r.stretch.seconds, name: r.stretch.name }), [groups, stretches, sort]);
+    // Matters and stretches are one list, earliest to latest by default whether or not it has a matter yet.
+    const allPendingRows = useMemo(() => sortBy([...groups.map((g) => ({ group: g })), ...stretches.map((st) => ({ stretch: st }))], sort,
+        (r) => "group" in r ? { at: r.group.startedAt, seconds: r.group.seconds, name: r.group.matter } : { at: r.stretch.startedAt, seconds: r.stretch.seconds, name: r.stretch.name }), [groups, stretches, sort]);
+    // A row found by search: To review, the row unfolded, scrolled to.
+    useEffect(() => {
+        if (!focus) return;
+        setFilter("pending");
+        setPeriod("all");
+        // The row may be past the page drawn so far.
+        const at = allPendingRows.findIndex((r) => ("group" in r ? r.group.id : r.stretch.id) === focus.row);
+        setShown((n) => Math.max(n, at + 1));
+        setOpen((o) => ({ ...o, [focus.row]: true }));
+        onFocused();
+        reveal(focus.row);
+    }, [focus?.n]); // eslint-disable-line react-hooks/exhaustive-deps
+    const visibleGroups = useMemo(() => (period === "all" ? groups : groups.filter((g) => inDateRange(g.startedAt, dateRange))), [groups, period, dateRange]);
+    const visibleStretches = useMemo(() => (period === "all" ? stretches : stretches.filter((st) => inDateRange(st.startedAt, dateRange))), [stretches, period, dateRange]);
+    const visibleShort = useMemo(() => (period === "all" ? short : short.filter((st) => inDateRange(st.startedAt, dateRange))), [short, period, dateRange]);
+    const visibleSuppressed = useMemo(() => (period === "all" ? suppressed : suppressed.filter((st) => inDateRange(st.startedAt, dateRange))), [suppressed, period, dateRange]);
+    const visiblePersonal = useMemo(() => (period === "all" ? personal : personal.filter((g) => inDateRange(g.startedAt, dateRange))), [personal, period, dateRange]);
+    const pendingRows = useMemo(() => (period === "all" ? allPendingRows : allPendingRows.filter((r) => inDateRange("group" in r ? r.group.startedAt : r.stretch.startedAt, dateRange))), [allPendingRows, period, dateRange]);
     /** Each review row that looks like more of a kept entry (by its first activity), and each such entry's waiting rows. */
     const { matches, waiting } = useMemo(() => {
         const matches = new Map<string, TimeEntry>(), waiting = new Map<string, string[][]>();
-        for (const [ids, matter] of pendingRows.map((r): [string[], string | null] => ("group" in r ? [r.group.activityIDs, r.group.matter] : [r.stretch.activityIDs, null]))) {
+        for (const [ids, matter] of allPendingRows.map((r): [string[], string | null] => ("group" in r ? [r.group.activityIDs, r.group.matter] : [r.stretch.activityIDs, null]))) {
             // A row on a matter with time kept that day merges at Approve, so it is not asked about (sameDayEntry).
             const m = sameDayEntry(w, ids, matter) ? null : keptMatch(w, ids);
             if (!m) continue;
@@ -541,9 +557,9 @@ function ActivityScreen({ w, state, tutorial = null, focus = null, onFocused = (
             waiting.set(m.id, [...(waiting.get(m.id) ?? []), ids]);
         }
         return { matches, waiting };
-    }, [w.entries, w.activities, w.projects, pendingRows]); // eslint-disable-line react-hooks/exhaustive-deps
-    const kept = useMemo(() => sortBy(w.entries.filter((e) => e.activityID), sort, (e) => ({ at: e.endedAt, seconds: entrySeconds(e), name: e.description })), [w.entries, sort]);
-    const raw = useMemo(() => sortBy(w.activities.filter((a) => filter === "all" || a.disposition === filter), sort, (a) => ({ at: a.endedAt, seconds: (Date.parse(a.endedAt) - Date.parse(a.startedAt)) / 1000, name: a.document?.name || a.title || a.app })), [w.activities, filter, sort]);
+    }, [w.entries, w.activities, w.projects, allPendingRows]); // eslint-disable-line react-hooks/exhaustive-deps
+    const kept = useMemo(() => sortBy(w.entries.filter((e) => e.activityID && (period === "all" || inDateRange(e.startedAt, dateRange))), sort, (e) => ({ at: e.startedAt, seconds: entrySeconds(e), name: e.description })), [w.entries, sort, period, dateRange]);
+    const raw = useMemo(() => sortBy(w.activities.filter((a) => (filter === "all" || a.disposition === filter) && (period === "all" || inDateRange(a.startedAt, dateRange))), sort, (a) => ({ at: a.startedAt, seconds: (Date.parse(a.endedAt) - Date.parse(a.startedAt)) / 1000, name: a.document?.name || a.title || a.app })), [w.activities, filter, sort, period, dateRange]);
     const byID = useMemo(() => new Map(w.activities.map((a) => [a.id, a])), [w.activities]);
     // What each row would be kept as, and whether Approve can keep it as shown. The main process decides again when asked; this is what the row shows.
     // Only for the rows drawn: Select and Approve selected act on what is on screen.
@@ -556,7 +572,6 @@ function ActivityScreen({ w, state, tutorial = null, focus = null, onFocused = (
     }); }, [w, shownRows, byID]);
     const rowByID = useMemo(() => new Map(rows.map((r) => [r.id, r])), [rows]);
     // Ticked rows, for Approve selected. A row that can no longer be approved, or is gone, is not counted.
-    const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
     const selected = rows.filter((r) => ticked.has(r.id) && canSelect(r.verdict));
     const tick = (id: string, on: boolean): void => setTicked((t) => { const next = new Set(t); if (on) next.add(id); else next.delete(id); return next; });
     const [approving, setApproving] = useState(false);
@@ -576,10 +591,12 @@ function ActivityScreen({ w, state, tutorial = null, focus = null, onFocused = (
         } finally { setApproving(false); }
     };
     const edit = (r: ReviewRow, fallback: string): void => setReviewing({ stretch: r.stretch, matter: r.matter, description: descriptionOf(r.sittings)?.text ?? fallback });
+    const pendingDelegations = useMemo(() => (w.delegations?.list ?? []).filter((d) => d.status === "pending" && (period === "all" || inDateRange(d.sentAt, dateRange))), [w.delegations, period, dateRange]);
     const current = w.currentActivity;
-    const shortSeconds = short.reduce((n, st) => n + st.seconds, 0);
+    const shortSeconds = visibleShort.reduce((n, st) => n + st.seconds, 0);
+    const suppressedSeconds = visibleSuppressed.reduce((n, st) => n + st.seconds, 0);
     const gapMinutes = Math.round(STRETCH_GAP_MS / 60_000);
-    const count = filter === "pending" ? [groups.length ? `${groups.length} ${groups.length === 1 ? "matter" : "matters"}` : "", stretches.length || !groups.length ? `${stretches.length} ${stretches.length === 1 ? "stretch" : "stretches"}` : ""].filter(Boolean).join(" · ") : filter === "kept" ? `${kept.length} entries` : `${raw.length} sittings`;
+    const count = filter === "pending" ? [visibleGroups.length ? `${visibleGroups.length} ${visibleGroups.length === 1 ? "matter" : "matters"}` : "", visibleStretches.length || (!visibleGroups.length && !pendingDelegations.length) ? `${visibleStretches.length} ${visibleStretches.length === 1 ? "stretch" : "stretches"}` : "", pendingDelegations.length ? `${pendingDelegations.length} delegated` : ""].filter(Boolean).join(" · ") : filter === "kept" ? `${kept.length} entries` : `${raw.length} sittings`;
     return (
         <>
             <div className="row between">
@@ -604,7 +621,7 @@ function ActivityScreen({ w, state, tutorial = null, focus = null, onFocused = (
                     <button type="button" className="quiet" disabled={state.matters.running} title={state.matters.running ? "Kiwi is working on the suggestions now." : "Ask Kiwi's AI to name matters and draft descriptions now."} onClick={() => void window.lawdie.suggestMatters(true)}>Suggest now</button>
                 </div>
             )}
-            <ExpiringCallout w={w} now={Date.now()} onShowOldest={() => { setFilter("pending"); setSort("oldest"); setShown(PAGE_ROWS); }} />
+            <ExpiringCallout w={w} now={Date.now()} onShowOldest={() => { setFilter("pending"); setPeriod("all"); setSort("oldest"); setShown(PAGE_ROWS); }} />
             <div className="row between">
                 <div className="segmented" role="tablist">
                     {(["pending", "kept", "dismissed", "all"] as const).map((f) => <button key={f} type="button" role="tab" aria-selected={filter === f} className={filter === f ? "active" : ""} title={{ pending: "Show the activity you have not reviewed yet.", kept: "Show the time you kept.", dismissed: "Show the activity you dismissed.", all: "Show every captured sitting." }[f]} onClick={() => { setFilter(f); setShown(PAGE_ROWS); }}>{{ pending: "To review", kept: "Kept", dismissed: "Dismissed", all: "All" }[f]}</button>)}
@@ -614,14 +631,37 @@ function ActivityScreen({ w, state, tutorial = null, focus = null, onFocused = (
                     <select value={sort} onChange={(e) => { setSort(e.target.value as SortBy); setShown(PAGE_ROWS); }} aria-label="Sort" title="Change the order of the list.">{(Object.keys(SORTS) as SortBy[]).map((k) => <option key={k} value={k}>{SORTS[k]}</option>)}</select>
                 </div>
             </div>
+            <div className="row between wrap gap">
+                <div className="segmented" role="radiogroup" aria-label="Period">
+                    {([["all", "All"], ["this", "This month"], ["last", "Last month"], ["custom", "Custom"]] as const).map(([k, text]) => (
+                        <button key={k} type="button" role="radio" aria-checked={period === k} className={period === k ? "active" : ""}
+                            title={k === "all" ? "Show activity from all dates." : `Show activity for ${text.toLowerCase()}.`}
+                            onClick={() => setPeriodAndReset(k)}>{text}</button>
+                    ))}
+                </div>
+                {period === "custom" && (
+                    <span className="row gap small">
+                        <input type="date" value={from} max={to} aria-label="From" title="First day to show." onChange={(e) => { setFrom(e.target.value); setShown(PAGE_ROWS); setTicked(new Set()); }} />
+                        <span className="muted">to</span>
+                        <input type="date" value={to} min={from} aria-label="To" title="Last day to show." onChange={(e) => { setTo(e.target.value); setShown(PAGE_ROWS); setTicked(new Set()); }} />
+                    </span>
+                )}
+                <span className="grow" />
+                {period !== "all" && dateRange.from && dateRange.to && (
+                    <span className="muted small">{longDate(dateRange.from)} – {longDate(dateRange.to)}</span>
+                )}
+            </div>
             <Panel>
                 {filter === "pending" ? (
                     <>
                         {rows.length > 0 && <ApproveBar rows={rows} selected={selected} approving={approving} onSelect={(ids) => setTicked(new Set(ids))} onApprove={() => void approve(selected)} />}
                         {tutorial && <SampleRow tutorial={tutorial} open={!!open[tutorial.stretch.id] || tourStep === "row"} onToggle={() => toggle(tutorial.stretch.id)} notify={notify} onKeep={() => setReviewing({ stretch: tutorial.stretch, matter: tutorial.sittings[0].matter ?? null, description: tutorial.stretch.draft?.text ?? tutorial.stretch.name })} />}
-                        {!tutorial && groups.length === 0 && stretches.length === 0 && short.length === 0 && personal.length === 0 && (
-                            <Empty title="You're all caught up." detail="Enable capture, then work in another app. A stretch of work appears here when you switch apps, lock or sleep the computer, or pause capture." />
+                        {!tutorial && visibleGroups.length === 0 && visibleStretches.length === 0 && pendingDelegations.length === 0 && visibleShort.length === 0 && visiblePersonal.length === 0 && (
+                            period === "all"
+                                ? <Empty title="You're all caught up." detail="Enable capture, then work in another app. A stretch of work appears here when you switch apps, lock or sleep the computer, or pause capture." />
+                                : <Empty title="Nothing in this period." detail="No unreviewed activity falls in this date range. Switch to All to review the rest." />
                         )}
+                        {pendingDelegations.map((d) => <DelegationRow key={d.id} w={w} chain={d} byID={byID} />)}
                         {shownRows.map((r) => {
                             const row = rowByID.get("group" in r ? r.group.id : r.stretch.id);
                             if (!row) return null;
@@ -631,22 +671,57 @@ function ActivityScreen({ w, state, tutorial = null, focus = null, onFocused = (
                                 : <StretchRow key={row.id} {...common} onEdit={() => edit(row, r.stretch.document?.name ?? r.stretch.name)} />;
                         })}
                         <ShowMore shown={shownRows.length} total={pendingRows.length} what="rows" {...more} />
-                        {personal.length > 0 && <PersonalRow groups={personal} open={!!open.personal} onToggle={() => toggle("personal")} />}
-                        {short.length > 0 && (
+                        {visiblePersonal.length > 0 && <PersonalRow groups={visiblePersonal} open={!!open.personal} onToggle={() => toggle("personal")} />}
+                        {visibleShort.length > 0 && (
                             <div className="activity">
                                 <span className="app-icon muted">·</span>
                                 <div className="grow">
-                                    <div className="small strong">{short.length} brief {short.length === 1 ? "touch" : "touches"}</div>
+                                    <div className="small strong">{visibleShort.length} brief {visibleShort.length === 1 ? "touch" : "touches"}</div>
                                     <div className="muted tiny">Under {NOISE_SECONDS} seconds each, on a matter or not: app hops and glances, not billable time. Sittings on one document within {gapMinutes} minutes are already grouped above.</div>
                                 </div>
                                 <span className="mono">{hr(billed(shortSeconds, incrementOf(w.preferences)))}</span>
-                                <button type="button" className="quiet" title="Take all the short switches out of review." onClick={() => void window.lawdie.dismissActivity(short.flatMap((st) => st.activityIDs))}>Dismiss all</button>
+                                <button type="button" className="quiet" title="Take all the short switches out of review." onClick={() => void window.lawdie.dismissActivity(visibleShort.flatMap((st) => st.activityIDs))}>Dismiss all</button>
                             </div>
+                        )}
+                        {visibleSuppressed.length > 0 && (
+                            <>
+                                <div className="activity">
+                                    <span className="app-icon muted">·</span>
+                                    <div className="grow">
+                                        <div className="small strong">{visibleSuppressed.length} hidden without context</div>
+                                        <div className="muted tiny">No screenshot, document, or useful window title — suppressed from review.</div>
+                                    </div>
+                                    <span className="mono">{hr(billed(suppressedSeconds, incrementOf(w.preferences)))}</span>
+                                    <SittingsToggle label={open.suppressed ? "Hide" : "Show"} open={!!open.suppressed} what="hidden entries without context" onClick={() => toggle("suppressed")} />
+                                    <button type="button" className="quiet" title="Dismiss all hidden entries without context." onClick={() => void window.lawdie.dismissActivity(visibleSuppressed.flatMap((st) => st.activityIDs))}>Dismiss all</button>
+                                </div>
+                                {open.suppressed && (
+                                    <div className="sittings">
+                                        {visibleSuppressed.map((st) => {
+                                            const shotErr = st.activityIDs.map((id) => byID.get(id)?.shotError).find(Boolean);
+                                            return (
+                                                <div className="sitting" key={st.id}>
+                                                    <span className="sitting-dot muted" aria-hidden="true" />
+                                                    <div className="grow item-body">
+                                                        <div className="small">{st.name !== st.app ? `${st.app} — ${st.name}` : st.app}</div>
+                                                        <div className="tiny muted">{dayLabel(st.startedAt)} {spanLabel(st.startedAt, st.endedAt, st.sittings)}{shotErr ? ` · no screenshot: ${shotErr}` : ""}</div>
+                                                    </div>
+                                                    <span className="mono small">{duration(st.seconds)}</span>
+                                                    <button type="button" className="link sitting-dismiss" title="Open in Edit time to review or keep manually." onClick={() => setReviewing({ stretch: st, matter: null, description: "" })}>Edit…</button>
+                                                    <button type="button" className="link sitting-dismiss" title="Dismiss this hidden entry." onClick={() => void window.lawdie.dismissActivity(st.activityIDs)}>Dismiss</button>
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                )}
+                            </>
                         )}
                     </>
                 ) : filter === "kept" ? (
                     kept.length === 0 ? (
-                        <Empty title="Nothing kept yet." detail="Keep a stretch from To review and it appears here as the entry it became." />
+                        period === "all"
+                            ? <Empty title="Nothing kept yet." detail="Keep a stretch from To review and it appears here as the entry it became." />
+                            : <Empty title="Nothing in this period." detail="No kept entries fall in this date range. Switch to All to see the rest." />
                     ) : <>{keptByDay(kept.slice(0, shown)).map(([k, list]) => (
                         <div key={k}>
                             <div className="row between day-head">
@@ -688,18 +763,24 @@ function ActivityScreen({ w, state, tutorial = null, focus = null, onFocused = (
                         </div>
                     ))}<ShowMore shown={Math.min(shown, kept.length)} total={kept.length} what="entries" {...more} /></>
                 ) : raw.length === 0 ? (
-                    <Empty title="No activities here yet." detail="Each sitting, one stay in one app, is listed here once reviewed." />
+                    period === "all"
+                        ? <Empty title="No activities here yet." detail="Each sitting, one stay in one app, is listed here once reviewed." />
+                        : <Empty title="Nothing in this period." detail="No activities fall in this date range. Switch to All to see the rest." />
                 ) : <>{raw.slice(0, shown).map((a) => (
                     <div className="activity" key={a.id}>
                         <span className="app-icon">▭</span>
                         <div className="grow">
-                            <div className="small strong">{a.document?.name || a.title || a.app}</div>
+                            <div className="small strong">{a.document?.name || a.title || a.app} <TriggerTags triggers={a.triggers} /></div>
                             <div className="muted tiny"><MatterLabel name={a.matter} /> · {a.app} · {dayLabel(a.startedAt)} {clock(a.startedAt)} · {endedText(a, w.activities)}{a.document?.path ? ` · ${a.document.path}` : ""}<IdleTag seconds={idleSeconds([a])} /></div>
                             <Shots names={a.screenshots} />
+                            {w.preferences.captureScreenshots && !(a.screenshots?.length) && a.shotError && <div className="tiny muted">No screenshot: {a.shotError}</div>}
                             {(a.screenText || a.document?.excerpt) && <div className="tiny screen-text" title="What was read from the window">{(a.screenText ?? a.document?.excerpt ?? "").replace(/\n/g, " · ").slice(0, 220)}</div>}
                         </div>
                         <span className="mono">{duration((Date.parse(a.endedAt) - Date.parse(a.startedAt)) / 1000)}</span>
-                        <span className={"muted small status " + a.disposition}>{a.disposition === "kept" ? "Kept" : a.disposition === "dismissed" ? "Dismissed" : "To review"}</span>
+                        <span
+                            className={"muted small status " + (a.disposition === "pending" && (a.mailReadOnly || !hasUsefulContext(a)) ? "readonly" : a.disposition)}
+                            title={a.disposition === "pending" ? (a.mailReadOnly ? "Read-only email: kept in your log for visibility, not surfaced for billing approval." : !hasUsefulContext(a) ? "No screenshot or useful context captured — hidden from To review." : undefined) : undefined}
+                        >{a.disposition === "kept" ? "Kept" : a.disposition === "dismissed" ? "Dismissed" : a.mailReadOnly ? "Read-only" : !hasUsefulContext(a) ? "No context" : "To review"}</span>
                     </div>
                 ))}<ShowMore shown={Math.min(shown, raw.length)} total={raw.length} what="sittings" {...more} /></>}
             </Panel>
@@ -751,9 +832,9 @@ function ApproveBar({ rows, selected, approving, onSelect, onApprove }: { rows: 
     const all = can.length > 0 && selected.length === can.length;
     const box = useRef<HTMLInputElement>(null);
     useEffect(() => { if (box.current) box.current.indeterminate = selected.length > 0 && !all; }, [selected.length, all]);
-    // The days the rows are from, newest first, each with its rows.
+    // The days the rows are from, oldest first, each with its rows.
     const days = new Map<string, ReviewRow[]>();
-    for (const r of [...can].sort((a, b) => Date.parse(b.stretch.startedAt) - Date.parse(a.stretch.startedAt))) { const k = dayKey(Date.parse(r.stretch.startedAt)); days.set(k, [...(days.get(k) ?? []), r]); }
+    for (const r of [...can].sort((a, b) => Date.parse(a.stretch.startedAt) - Date.parse(b.stretch.startedAt))) { const k = dayKey(Date.parse(r.stretch.startedAt)); days.set(k, [...(days.get(k) ?? []), r]); }
     const dayName = (r: ReviewRow): string => { const d = dayLabel(r.stretch.startedAt); return d === "Today" || d === "Yesterday" ? d.toLowerCase() : d; };
     const hours = selected.reduce((n, r) => n + r.hours, 0);
     const allTip = can.length ? "Select every row you can approve, or clear the selection." : "No row can be approved yet. Each row's Approve button says what it needs.";
@@ -1221,11 +1302,12 @@ function MatterRow({ w, row, onMoved, group: g, match, merged, ticked, onTick, a
                                 <div className="grow item-body">
                                     <SittingLine items={acts} w={w} />
                                     {((item, line) => <>
-                                        <div className="tiny muted">{[d.name !== d.app ? d.name : "", d.activityIDs.length > 1 ? `${d.activityIDs.length} sittings` : "", item.facts].filter(Boolean).join(" · ")}</div>
+                                        <div className="tiny muted">{[d.name !== d.app ? d.name : "", d.activityIDs.length > 1 ? `${d.activityIDs.length} sittings` : "", item.facts].filter(Boolean).join(" · ")} <TriggerTags triggers={[...new Set(acts.flatMap((a) => a.triggers ?? []))]} /></div>
                                         <SittingTimes acts={row.sittings.filter((a) => d.activityIDs.includes(a.id))} notify={notify} />
                                         {item.text && !line.fromText && <div className="tiny muted item-text">{item.text}</div>}
                                     </>)(describeItem(acts, w.activities, { noSpan: row.sittings.some((a) => d.activityIDs.includes(a.id) && timesEditable(a)) }), sittingLine(acts))}
                                     <Shots names={acts.flatMap((a) => a.screenshots ?? [])} max={4} />
+                                    {w.preferences.captureScreenshots && !acts.some((a) => a.screenshots?.length) && acts.find((a) => a.shotError)?.shotError && <div className="tiny muted">No screenshot: {acts.find((a) => a.shotError)!.shotError}</div>}
                                 </div>
                             ))(w.activities.filter((a) => d.activityIDs.includes(a.id)))}
                             <span className="mono small">{duration(d.seconds)}</span>
@@ -1260,8 +1342,10 @@ function StretchRow({ w, row, onMoved, match, merged, ticked, onTick, approving,
                     </MatterLine>
                     {st.sittings === 1 && <SittingLine items={row.sittings} w={w} />}
                     <Shots names={row.sittings.flatMap((a) => a.screenshots ?? [])} />
+                    {w.preferences.captureScreenshots && st.sittings === 1 && !row.sittings[0]?.screenshots?.length && row.sittings[0]?.shotError && <div className="tiny muted">No screenshot: {row.sittings[0].shotError}</div>}
                     <div className="muted tiny meta">
                         <span>{st.app}{st.name !== st.app ? ` · ${st.name}` : ""} · {dayLabel(st.startedAt)} {st.sittings > 1 ? spanLabel(st.startedAt, st.endedAt, st.sittings) : ((ended) => `${clock(st.startedAt)}${ended && !ended.startsWith("switched to ") ? ` · ${ended}` : ""}`)(endedText(st, w.activities))}{meetingWith(row.sittings[0])}{st.document?.path ? ` · ${st.document.path}` : ""}<IdleTag seconds={idleSeconds(row.sittings)} /></span>
+                        <TriggerTags triggers={[...new Set(row.sittings.flatMap((a) => a.triggers ?? []))]} />
                         {st.sittings > 1 && <SittingsToggle label={`${st.sittings} sittings`} open={open} onClick={onToggle} />}
                     </div>
                     {st.sittings === 1 && <SittingTimes acts={row.sittings} notify={notify} />}
@@ -1273,6 +1357,94 @@ function StretchRow({ w, row, onMoved, match, merged, ticked, onTick, approving,
             {open && st.sittings > 1 && (
                 <Sittings all={w.activities} prefs={w.preferences} items={row.sittings} onDismiss={(id) => void window.lawdie.dismissActivity(id)} notify={notify} />
             )}
+        </div>
+    );
+}
+
+/**
+ * A delegated email completion prompt: a same-domain colleague emailed an external recipient with the user CC'd.
+ * Never starts a clock or bills automatically; links back to earlier preliminary work and asks for judgment.
+ */
+function DelegationRow({ w, chain, byID }: { w: Workspace; chain: DelegatedChain; byID: Map<string, Activity> }): ReactNode {
+    const notify = useNotify();
+    const linked = useMemo(
+        () => chain.linkedActivityIDs.map((id) => byID.get(id)).filter((a): a is Activity => !!a && a.disposition === "pending"),
+        [chain.linkedActivityIDs, byID],
+    );
+    const linkedSecs = linked.reduce((n, a) => n + entrySeconds(a), 0);
+    const defaultMatter = linked.find((a) => a.matter)?.matter ?? "";
+    const defaultHours = linkedSecs > 0 ? billed(linkedSecs, incrementOf(w.preferences)) : 0.5;
+    const [description, setDescription] = useState(() => defaultDelegationDescription(chain));
+    const [matter, setMatter] = useState(defaultMatter);
+    const [hours, setHours] = useState(String(defaultHours));
+    const [billable, setBillable] = useState(true);
+    const [includeLinked, setIncludeLinked] = useState(true);
+    const [busy, setBusy] = useState(false);
+    const delegateName = chain.delegate.name || chain.delegate.email;
+    const recipientsText = chain.recipients.map((r) => r.name || r.email).join(", ");
+    const openProjects = w.projects.filter((p) => !p.archived).map((p) => p.name);
+    const listId = `delegation-matters-${chain.id}`;
+
+    const keep = async (): Promise<void> => {
+        const h = Number(hours);
+        if (!description.trim() || !Number.isFinite(h) || h <= 0 || h > 24) {
+            notify("Enter a description and valid hours between 0 and 24.");
+            return;
+        }
+        setBusy(true);
+        const ok = await window.lawdie.keepDelegation(chain.id, {
+            description: description.trim(),
+            matter: matter.trim() || null,
+            hours: h,
+            billable,
+            includeLinked: linked.length > 0 && includeLinked,
+        });
+        setBusy(false);
+        if (ok) notify(`Kept ${hoursText(h)} hr${matter.trim() ? ` on ${matter.trim()}` : ""}.`);
+        else notify("That entry could not be saved. Try adjusting the hours or matter.");
+    };
+
+    const dismiss = async (): Promise<void> => {
+        setBusy(true);
+        await window.lawdie.dismissDelegation(chain.id);
+        setBusy(false);
+        notify("Delegated email dismissed as not billable.");
+    };
+
+    return (
+        <div className="activity delegation-row">
+            <span className="app-icon matter-icon" aria-hidden="true">↪</span>
+            <div className="grow">
+                <div className="row gap wrap">
+                    <span className="quiet-tag" title="Same-domain colleague CC completion prompt">Delegated · completed</span>
+                    <span className="small strong">{delegateName} sent “{chain.subject}” to {recipientsText}</span>
+                    <span className="tiny muted">(you were CC’d) · {dayLabel(chain.sentAt)} {clock(chain.sentAt)}</span>
+                    {chain.webLink && <button type="button" className="link tiny" title="Open this email in Outlook." onClick={() => void window.lawdie.openExternal(chain.webLink!)}>Open email</button>}
+                </div>
+                {chain.preview && <p className="muted tiny delegation-preview">{chain.preview}</p>}
+                <div className="tiny muted delegation-links">
+                    {chain.instruction && <span>Your instructions: “{chain.instruction.subject}” ({dayLabel(chain.instruction.sentAt)} {clock(chain.instruction.sentAt)}) · </span>}
+                    {linked.length > 0 ? (
+                        <label className="row gap check" style={{ display: "inline-flex" }} title="Include your earlier captured preliminary sittings in this kept entry.">
+                            <input type="checkbox" checked={includeLinked} onChange={(e) => setIncludeLinked(e.target.checked)} />
+                            <span>Linked to {linked.length} earlier {linked.length === 1 ? "sitting" : "sittings"} ({duration(linkedSecs)} captured)</span>
+                        </label>
+                    ) : (
+                        <span>No captured sittings matched — enter your time for this work.</span>
+                    )}
+                </div>
+                <div className="delegation-form">
+                    <input className="delegation-desc" value={description} placeholder="Describe the work" aria-label="Description" title="Narrative for this entry." onChange={(e) => setDescription(e.target.value)} />
+                    <input className="delegation-matter" list={listId} value={matter} placeholder="Matter" aria-label="Matter" title="Matter name or number." onChange={(e) => setMatter(e.target.value)} />
+                    <datalist id={listId}>{openProjects.map((n) => <option key={n} value={n} />)}</datalist>
+                    <input className="delegation-hours mono" type="number" min="0.05" max="24" step={incrementOf(w.preferences)} value={hours} aria-label="Hours" title="Hours to bill (not copied from your colleague's time)." onChange={(e) => setHours(e.target.value)} />
+                    <label className="row gap check tiny" title="Bill this entry to the client."><input type="checkbox" checked={billable} onChange={(e) => setBillable(e.target.checked)} /> Billable</label>
+                </div>
+            </div>
+            <span className="row-actions">
+                <button type="button" className="quiet" disabled={busy} title="Dismiss as not billable (such as a routine payment handoff)." onClick={() => void dismiss()}>Not billable</button>
+                <button type="button" className="primary" disabled={busy || !description.trim()} title="Keep this entry with your chosen hours and narrative." onClick={() => void keep()}>Keep entry</button>
+            </span>
         </div>
     );
 }
@@ -1347,26 +1519,82 @@ function SittingsToggle({ label, open, onClick, what = "the sittings" }: { label
     );
 }
 
+const TRIGGER_LABELS: Record<ActivityTrigger, { label: string; tip: string }> = {
+    saved: { label: "Saved", tip: "A document save happened during this sitting." },
+    composed: { label: "Composed", tip: "You were composing or replying to an email." },
+    sent: { label: "Sent", tip: "This composed email was sent." },
+};
+
+function TriggerTags({ triggers }: { triggers?: readonly ActivityTrigger[] }): ReactNode {
+    if (!triggers?.length) return null;
+    return <>{triggers.map((t) => <span key={t} className="quiet-tag" title={TRIGGER_LABELS[t].tip}>{TRIGGER_LABELS[t].label}</span>)}</>;
+}
+
 /** The sittings inside a stretch or a kept entry as a timeline: each sitting on the rail,
- *  the time away between two of them named, and, while a stretch is still under review,
- *  a Dismiss on each that drops it from the stretch. */
+ *  the time away between two of them named, consecutive brief glances folded into one line,
+ *  and, while a stretch is still under review, a Dismiss on each that drops it from the stretch. */
 function Sittings({ items, all, prefs, onDismiss, notify }: { items: (Interval & { id?: string; endedBy?: string; endedTo?: string })[]; all?: readonly Activity[]; prefs?: Workspace["preferences"]; onDismiss?: (id: string) => void; notify?: (text: string) => void }): ReactNode {
+    const [expandedBrief, setExpandedBrief] = useState<Record<number, boolean>>({});
+    const byID = useMemo(() => new Map((all ?? []).map((a) => [a.id, a])), [all]);
+    const folded = useMemo(() => foldBriefSittings(items, (item) => {
+        const a = item.id ? byID.get(item.id) : undefined;
+        const secs = (Date.parse(item.endedAt) - Date.parse(item.startedAt)) / 1000;
+        return !!a && secs < SUMMARY_MIN_SECONDS && !a.summary && !(a.screenshots?.length) && !(a.triggers?.length);
+    }), [items, byID]);
+    const renderItem = (i: Interval & { id?: string; endedBy?: string; endedTo?: string }, prev: (Interval & { id?: string; endedBy?: string; endedTo?: string }) | undefined, key: string | number): ReactNode => {
+        const away = prev ? (Date.parse(i.startedAt) - Date.parse(prev.endedAt)) / 1000 : 0;
+        const a = i.id ? byID.get(i.id) : undefined;
+        const ended = i.endedBy ? endedText(i, all) : "";
+        return (
+            <div key={key}>
+                {prev && away >= 30 && <div className="sitting-gap"><span className="sitting-rail" aria-hidden="true" /><span className="tiny muted">{duration(away)} away</span></div>}
+                <div className="sitting">
+                    <span className="sitting-dot" aria-hidden="true" />
+                    {a && notify ? <TimeEdit a={a} notify={notify} /> : <span className="small">{clock(i.startedAt)}–{clock(i.endedAt)}</span>}
+                    {a ? (
+                        <span className="grow item-body">
+                            <SittingLine items={[a]} prefs={prefs} />
+                            {a.triggers?.length ? <div><TriggerTags triggers={a.triggers} /></div> : null}
+                            {ended && !ended.startsWith("switched to ") && <span className="tiny muted">{ended}</span>}
+                            <Shots names={a.screenshots} max={3} />
+                            {prefs?.captureScreenshots && !(a.screenshots?.length) && a.shotError && <div className="tiny muted">No screenshot: {a.shotError}</div>}
+                        </span>
+                    ) : <>{ended && <span className="tiny muted">{ended}</span>}<span className="grow" /></>}
+                    <span className="mono small">{duration((Date.parse(i.endedAt) - Date.parse(i.startedAt)) / 1000)}</span>
+                    {onDismiss && i.id && <button type="button" className="link sitting-dismiss" title="Drop this sitting from the stretch." onClick={() => onDismiss(i.id as string)}>Dismiss</button>}
+                </div>
+            </div>
+        );
+    };
+    const lastOf = (entry: (typeof folded)[number] | undefined): (Interval & { id?: string; endedBy?: string; endedTo?: string }) | undefined =>
+        !entry ? undefined : entry.kind === "item" ? entry.item : entry.items[entry.items.length - 1];
     return (
         <div className="sittings">
-            {items.map((i, n) => {
-                const prev = items[n - 1];
-                const away = prev ? (Date.parse(i.startedAt) - Date.parse(prev.endedAt)) / 1000 : 0;
+            {folded.map((entry, n) => {
+                const prev = lastOf(folded[n - 1]);
+                if (entry.kind === "item") return renderItem(entry.item, prev, entry.item.id ?? n);
+                const open = !!expandedBrief[n];
+                const first = entry.items[0];
+                const last = entry.items[entry.items.length - 1];
+                const away = prev ? (Date.parse(first.startedAt) - Date.parse(prev.endedAt)) / 1000 : 0;
                 return (
-                    <div key={i.id ?? n}>
-                        {prev && away >= 30 && <div className="sitting-gap"><span className="sitting-rail" aria-hidden="true" /><span className="tiny muted">{duration(away)} away</span></div>}
-                        <div className="sitting">
-                            <span className="sitting-dot" aria-hidden="true" />
-                            {((a) => (a && notify ? <TimeEdit a={a} notify={notify} /> : <span className="small">{clock(i.startedAt)}–{clock(i.endedAt)}</span>))(i.id ? all?.find((x) => x.id === i.id) : undefined)}
-                            {/* Each sitting reads "Switched to Excel — what it was", with its screenshots; one not found says where the time went. */}
-                            {((a, ended) => (a ? <span className="grow item-body"><SittingLine items={[a]} prefs={prefs} />{ended && !ended.startsWith("switched to ") && <span className="tiny muted">{ended}</span>}<Shots names={a.screenshots} max={3} /></span> : <>{ended && <span className="tiny muted">{ended}</span>}<span className="grow" /></>))(i.id ? all?.find((x) => x.id === i.id) : undefined, i.endedBy ? endedText(i, all) : "")}
-                            <span className="mono small">{duration((Date.parse(i.endedAt) - Date.parse(i.startedAt)) / 1000)}</span>
-                            {onDismiss && i.id && <button type="button" className="link sitting-dismiss" title="Drop this sitting from the stretch." onClick={() => onDismiss(i.id as string)}>Dismiss</button>}
-                        </div>
+                    <div key={`brief-${first.id ?? n}`}>
+                        {!open && prev && away >= 30 && <div className="sitting-gap"><span className="sitting-rail" aria-hidden="true" /><span className="tiny muted">{duration(away)} away</span></div>}
+                        {!open ? (
+                            <div className="sitting brief-fold">
+                                <span className="sitting-dot muted" aria-hidden="true" />
+                                <button type="button" className="link small grow" title="Show each brief look in this group." onClick={() => setExpandedBrief((s) => ({ ...s, [n]: true }))}>{entry.items.length} brief looks · {clock(first.startedAt)}–{clock(last.endedAt)} ▸</button>
+                                <span className="mono small">{duration(entry.seconds)}</span>
+                            </div>
+                        ) : (
+                            <>
+                                <div className="sitting brief-fold">
+                                    <span className="sitting-dot muted" aria-hidden="true" />
+                                    <button type="button" className="link small grow" title="Collapse these brief looks." onClick={() => setExpandedBrief((s) => ({ ...s, [n]: false }))}>Hide {entry.items.length} brief looks ▾</button>
+                                </div>
+                                {entry.items.map((item, k) => renderItem(item, k === 0 ? prev : entry.items[k - 1], item.id ?? `${n}-${k}`))}
+                            </>
+                        )}
                     </div>
                 );
             })}
@@ -1518,7 +1746,7 @@ const onBill = (e: TimeEntry): boolean => e.billable && (!e.status || e.status =
  *  time's value as the bill prices it at standard rates (`amounts`, from applyRules), so it agrees with the Time page. */
 function statsFor(w: Workspace, projectID: string | null, start: number, end: number, amounts: ReadonlyMap<string, number>, admin = false): MatterStats {
     // Non-billable admin is on no matter but is not "No matter": it has its own line (`admin`).
-    const entries = w.entries.filter((e) => (admin ? !!e.admin : e.projectID === projectID && !e.admin) && Date.parse(e.startedAt) < end && Date.parse(e.endedAt) > start).sort((a, b) => (a.startedAt < b.startedAt ? 1 : -1));
+    const entries = w.entries.filter((e) => (admin ? !!e.admin : e.projectID === projectID && !e.admin) && Date.parse(e.startedAt) < end && Date.parse(e.endedAt) > start).sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt));
     let tracked = 0, billable = 0, value = 0;
     for (const e of entries) {
         const hours = hoursWithin(e, start, end);
@@ -1854,6 +2082,11 @@ function Settings({ state, now, onRules, onTour, onWelcome, onWhatsNew }: { stat
                 </Setting>}
                 {p.importMeetings && <div className="row between wrap gap"><p className="muted tiny">{meetingsLine(w, now)}</p><button className="quiet" type="button" disabled={state.meetings.running} onClick={() => void window.lawdie.meetingsNow()}>{state.meetings.running ? "Checking…" : "Check now"}</button></div>}
                 {p.importMeetings && state.meetings.error && <p className="danger tiny">{state.meetings.error}</p>}
+                <Setting title="Follow delegated emails" detail="When a colleague on your firm's email domain sends an email to an outside recipient with you CC'd, link it back to your earlier preliminary work and surface a completion prompt in Activity → To review. Never starts a clock or bills automatically.">
+                    <Toggle on={p.followDelegations === true} onChange={(v) => set("followDelegations", v)} label="Follow delegated emails" tip={{ on: "Stop watching for same-domain delegated email completions.", off: "Watch for same-domain colleague emails where you are CC'd." }} />
+                </Setting>
+                {p.followDelegations && <div className="row between wrap gap"><p className="muted tiny">{delegationsLine(w, now)}</p><button className="quiet" type="button" disabled={state.delegations.running} onClick={() => void window.lawdie.delegationsNow()}>{state.delegations.running ? "Checking…" : "Check now"}</button></div>}
+                {p.followDelegations && state.delegations.error && <p className="danger tiny">{state.delegations.error}</p>}
                 {p.suggestMatters && !w.sync?.targets.some((t) => t.product === "kiwi") && <p className="danger tiny">Connect this {label} to Kiwi below to get AI suggestions.</p>}
                 {w.demo && <Setting title="Narrative drafter" detail="Who writes each entry's narrative in this demo: the narratives its seed drafted ahead of time, or Kiwi's model from the same sources (each part must name the source it rests on). Entries kept from capture always go to the model.">
                     <div className="segmented" role="radiogroup" aria-label="Narrative drafter">
@@ -2009,6 +2242,22 @@ function meetingsLine(w: Workspace, now: number): string {
     const says = m.calendars.filter((c) => c.status !== "not_connected").map((c) => c.status === "ok" ? `${name[c.provider]}${c.email ? ` (${c.email})` : ""} connected` : c.status === "reconnect" || c.status === "no_calendar" ? `${name[c.provider]}: reconnect ${c.provider === "google" ? "Google" : "Microsoft"} on Kiwi's Integrations page to allow calendar access` : `${name[c.provider]} could not be read`);
     const list = says.length ? says.join(". ") : "No calendar is connected in Kiwi. Connect Google or Microsoft on Kiwi's Integrations page";
     return `${list}. Last checked ${ago(m.lastFetchedAt, now)}.`;
+}
+
+/** What the delegated-email watcher has done: mailbox status, and when it last checked. */
+function delegationsLine(w: Workspace, now: number): string {
+    if (!w.sync?.targets.some((t) => t.product === "kiwi")) return "Connect this computer to Kiwi below to follow delegated emails.";
+    const d = w.delegations;
+    if (!d?.lastFetchedAt) return "No delegated emails checked yet.";
+    const mb = d.mailbox;
+    const status = !mb || mb.status === "not_connected"
+        ? "Connect Microsoft Mail on Kiwi's Integrations page"
+        : mb.status === "reconnect" || mb.status === "no_mail"
+            ? "Reconnect Microsoft on Kiwi's Integrations page to allow mail access"
+            : mb.status === "error"
+                ? "Microsoft Mail could not be read"
+                : `Microsoft Mail${mb.email ? ` (${mb.email})` : ""} connected`;
+    return `${status}. Last checked ${ago(d.lastFetchedAt, now)}.`;
 }
 
 /** " · with jane@acme.com and 2 more" for a row that was a calendar meeting, else nothing. */

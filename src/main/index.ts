@@ -1,4 +1,5 @@
 import { joinMatter, undoJoin } from "@shared/feed";
+import { Delegations } from "./delegations";
 import { Feed } from "./feed";
 import { Meetings } from "./meetings";
 import { flushErrorReports, report, reportFromWindow, startErrorReports } from "./errors";
@@ -14,12 +15,14 @@ import { draftEntry } from "@shared/drafter";
 import { parseCsv, typedRows } from "@shared/importMatch";
 import { addTypedRow, clearImports, decideRow, editTypedRow, expandRow, linkAll, removeTypedRow, type TypedInput } from "@shared/typed";
 import { billingFileName, localDay, rulebooksOf, shortName, termsFor, type BillScope } from "@shared/invoice";
+import { billDateBounds, isDay } from "@shared/dateRange";
 import { footerTemplate, invoiceHtml, timeSheetHtml } from "@shared/invoiceHtml";
 import { applyRules, type AppliedBill } from "@shared/applyRules";
 import { timeSheetDocx } from "./docx";
 import { readXlsx } from "./xlsx";
 import { appIcon, chooseApp, installedApps } from "./apps";
 import { addProject, archiveProject, closeActivity, setNarrative, deleteEntry, dismissActivities, describeActivities, editEntry, invoiceIssued, issueInvoice, keepLines, keepSeparate, mergeIntoEntry, mergeProjects, nextInvoiceNumber, pendingDays, pendingExpiring, referencedScreenshots, renameMatterNamed, setBilling, setBillingFile, setMatter, updateProject, type BillingSetup, type EntryChange, type InvoiceTerms, type KeepInput, type KeepLine, type Preferences, type ProjectChange, type Workspace } from "@shared/model";
+import { dismissDelegation, keepDelegation, type KeepDelegationInput } from "@shared/delegations";
 import { addManualTime, editActivityTime, setRowHours, type ManualInput } from "@shared/manual";
 import { LOGO_MIN_PX, logoCandidates, siteURL } from "@shared/logo";
 import { addRulebook, removeClientRule, removeRulebook, saveClientRule, updateRulebook, type ClientRuleInput, type RulebookInput } from "@shared/clientRulebooks";
@@ -219,6 +222,7 @@ app.whenReady().then(() => {
     const matters = new Matters(store, tokens, shots);
     const feed = new Feed(store, tokens);
     const meetings = new Meetings(store, tokens);
+    const delegations = new Delegations(store, tokens);
     const updater = new Updater(store);
     // `--rules-feed <url|file>`: client billing rules from the billing system; `--demo <seed.json>`: a demo workspace the feed's console drives.
     let rulesFeed: RulesFeed | null = null;
@@ -233,6 +237,9 @@ app.whenReady().then(() => {
     // IPC: the window asks, the store answers. Every mutation goes through store.change.
     ipcMain.handle("importNow", () => feed.pull());
     ipcMain.handle("meetingsNow", () => meetings.pull());
+    ipcMain.handle("delegationsNow", () => delegations.pull());
+    ipcMain.handle("keepDelegation", (_e, id: string, input: KeepDelegationInput) => store.change((w) => { keepDelegation(w, String(id), input, clock()); }));
+    ipcMain.handle("dismissDelegation", (_e, id: string) => store.change((w) => dismissDelegation(w, String(id))));
     ipcMain.handle("joinMatter", (_e, localID: string, remoteID: string) => store.change((w) => joinMatter(w, localID, remoteID)));
     ipcMain.handle("undoJoin", (_e, localID: string) => store.change((w) => undoJoin(w, localID)));
     ipcMain.handle("declineJoin", (_e, localID: string) => store.change((w) => { const j = w.feed?.joins.find((j) => j.local_id === localID && !j.status); if (j) j.status = "declined"; }));
@@ -249,6 +256,7 @@ app.whenReady().then(() => {
         if (ok && key === "textSize") for (const window of BrowserWindow.getAllWindows()) applyTextSize(window, store);
         if (ok && key === "importKiwiTime") { feed.cancel(); if (value === true) void feed.pull(); }
         if (ok && (key === "importMeetings" || key === "meetingTranscripts")) { meetings.cancel(); if (value === true) void meetings.pull(); }
+        if (ok && key === "followDelegations") { delegations.cancel(); if (value === true) void delegations.pull(); }
         if (ok && key === "suggestMatters" && value === true) void matters.suggest();
         // macOS shows its Accessibility prompt (once) when on-screen text is switched on.
         if (ok && key === "captureScreenText" && value === true && process.platform === "darwin") systemPreferences.isTrustedAccessibilityClient(true);
@@ -301,7 +309,7 @@ app.whenReady().then(() => {
     ipcMain.handle("archiveProject", (_e, id: string, archived: boolean) => store.change((w) => archiveProject(w, String(id), archived === true)));
     ipcMain.handle("clearActivity", () => { const ok = store.change((w) => { w.activities = []; w.currentActivity = null; w.preferences.captureEnabled = false; }); if (ok) store.say("Activity cleared and capture paused. Saved time entries are unchanged."); return ok; });
     ipcMain.handle("connectKiwi", (_e, destination: Destination, servers: Partial<Record<Product, string>>, token: string) => sync.connect(isDestination(destination) ? destination : "kiwi", servers ?? {}, token));
-    ipcMain.handle("disconnectKiwi", () => { feed.cancel(); meetings.cancel(); sync.disconnect(); });
+    ipcMain.handle("disconnectKiwi", () => { feed.cancel(); meetings.cancel(); delegations.cancel(); sync.disconnect(); });
     ipcMain.handle("syncNow", () => sync.syncNow());
     ipcMain.handle("installUpdate", () => updater.install());
     ipcMain.handle("setAutoSync", (_e, on: boolean) => store.change((w) => { if (w.sync) w.sync.autoSync = on; }));
@@ -436,7 +444,6 @@ app.whenReady().then(() => {
     const logoFile = (terms: InvoiceTerms): Buffer | null => { try { return terms.logo ? readFileSync(localPath(terms.logo)) : null; } catch { return null; } };
     // A time sheet or invoice: generic (standard rates, no client rules) or with the client's rules that are on.
     // HTML from src/shared/invoice.ts, printed to PDF in a hidden window, saved in the billing folder, opened.
-    const isDay = (s: unknown): s is string => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s);
     /** What a billing file covers. A day (the Time page's, else the demo day, else today), or a matter over a period
      *  from the Invoice sheet; the bill comes from the one function the Time page renders from too. */
     const scopeOf = (w: Workspace, raw: unknown): BillScope => {
@@ -446,27 +453,34 @@ app.whenReady().then(() => {
     };
     const billOf = (w: Workspace, mode: string | null | undefined, scope: BillScope): AppliedBill => applyRules(w, scope.day ?? null, mode ?? "generic", scope.day ? null : scope);
     /** The terms a file prints: the seed's for a demo day; else the firm's from Settings with the scope's matter. */
-    const termsOfScope = (w: Workspace, scope: BillScope, number = ""): InvoiceTerms | string => {
+    const termsOfScope = (w: Workspace, scope: BillScope, number = "", through: string | null = null): InvoiceTerms | string => {
         if (w.invoice && !w.billing) return w.invoice;
         if (!w.billing) return "Set up billing first: Settings → Billing, the firm's name and address.";
         const project = scope.projectID ? w.projects.find((p) => p.id === scope.projectID) ?? null : null;
         if (!project && !scope.day) return "Choose the matter the invoice is for.";
-        return termsFor(w, project, scope.to ?? scope.day ?? null, number);
+        return termsFor(w, project, through ?? scope.to ?? scope.day ?? null, number);
     };
     const modeTag = (bill: AppliedBill): string => (bill.book ? ` (${shortName(bill.book)} rules)` : " (generic)");
-    const periodTag = (scope: BillScope): string => (scope.day ? scope.day : [scope.from, scope.to].filter(Boolean).join(" to "));
+    const periodTag = (scope: BillScope, bounds?: { from: string; to: string }): string => {
+        if (scope.day) return scope.day;
+        if (scope.from || scope.to) return [scope.from, scope.to].filter(Boolean).join(" to ");
+        return bounds?.from && bounds?.to ? (bounds.from === bounds.to ? bounds.from : `${bounds.from} to ${bounds.to}`) : "all time";
+    };
+    const emptyBillMessage = (scope: BillScope): string =>
+        !scope.from && !scope.to && !scope.day ? "Nothing to bill: no kept entries on this matter." : "Nothing to bill: no kept entries with a matter in that period.";
     ipcMain.handle("makePdf", async (_e, kind: "timesheet" | "invoice", mode: string = "generic", rawScope?: unknown) => {
         const w = store.workspace;
         const scope = scopeOf(w, rawScope);
-        const terms = termsOfScope(w, scope, kind === "invoice" ? nextInvoiceNumber(w) : "");
-        if (typeof terms === "string") return terms;
         const bill = billOf(w, mode, scope);
-        if (!bill.lines.length) return "Nothing to bill: no kept entries with a matter in that period.";
+        const bounds = billDateBounds(bill.lines, scope);
+        const terms = termsOfScope(w, scope, kind === "invoice" ? nextInvoiceNumber(w) : "", bounds.to || null);
+        if (typeof terms === "string") return terms;
+        if (!bill.lines.length) return emptyBillMessage(scope);
         const png = logoFile(terms);
         const logo = png ? `data:image/png;base64,${png.toString("base64")}` : null;
         const html = kind === "invoice" ? invoiceHtml(w, terms, logo, new Date(clock()), bill) : timeSheetHtml(w, terms, logo, bill);
         const tag = modeTag(bill);
-        const name = billingFileName(kind === "invoice" ? `Invoice ${terms.number} ${terms.matter}${tag}` : `Time detail ${terms.timekeeper.name || w.profile?.name || "time"} ${terms.matter || periodTag(scope)}${tag}`, "pdf");
+        const name = billingFileName(kind === "invoice" ? `Invoice ${terms.number} ${terms.matter}${tag}` : `Time detail ${terms.timekeeper.name || w.profile?.name || "time"} ${terms.matter || periodTag(scope, bounds)}${tag}`, "pdf");
         const folder = await billingFolder(terms, "PDF");
         if (!folder) return null;
         const win = new BrowserWindow({ show: false, webPreferences: { javascript: false } });
@@ -477,7 +491,7 @@ app.whenReady().then(() => {
             // The number is used up only once the invoice exists, and the invoice is remembered (a rejection names it); the folder choice is kept for next time.
             if (kind === "invoice" && w.billing) store.change((x) => {
                 invoiceIssued(x);
-                issueInvoice(x, { number: terms.number, projectID: scope.projectID ?? null, client: terms.client, matter: terms.matter, from: scope.from ?? scope.day ?? "", to: scope.to ?? scope.day ?? "", mode: bill.mode, issuedAt: new Date(clock()).toISOString(), total: bill.totals.fees, entryIDs: bill.lines.map((l) => l.entryId) });
+                issueInvoice(x, { number: terms.number, projectID: scope.projectID ?? null, client: terms.client, matter: terms.matter, from: bounds.from, to: bounds.to, mode: bill.mode, issuedAt: new Date(clock()).toISOString(), total: bill.totals.fees, entryIDs: bill.lines.map((l) => l.entryId) });
                 if (!x.billing?.folder) setBillingFile(x, "folder", folder);
             });
             return null;
@@ -491,14 +505,15 @@ app.whenReady().then(() => {
     ipcMain.handle("makeDocx", async (_e, mode: string = "generic", rawScope?: unknown) => {
         const w = store.workspace;
         const scope = scopeOf(w, rawScope);
-        const terms = termsOfScope(w, scope);
-        if (typeof terms === "string") return terms;
         const bill = billOf(w, mode, scope);
-        if (!bill.lines.length) return "Nothing to bill: no kept entries with a matter in that period.";
+        const bounds = billDateBounds(bill.lines, scope);
+        const terms = termsOfScope(w, scope, "", bounds.to || null);
+        if (typeof terms === "string") return terms;
+        if (!bill.lines.length) return emptyBillMessage(scope);
         const folder = await billingFolder(terms, "time sheet");
         if (!folder) return null;
         try {
-            saved(folder, billingFileName(`Time detail ${terms.timekeeper.name || w.profile?.name || "time"} ${terms.matter || periodTag(scope)}${modeTag(bill)}`, "docx"), await timeSheetDocx(w, terms, logoFile(terms), new Date(), bill));
+            saved(folder, billingFileName(`Time detail ${terms.timekeeper.name || w.profile?.name || "time"} ${terms.matter || periodTag(scope, bounds)}${modeTag(bill)}`, "docx"), await timeSheetDocx(w, terms, logoFile(terms), new Date(), bill));
             if (w.billing && !w.billing.folder) store.change((x) => setBillingFile(x, "folder", folder));
             return null;
         } catch (err) {
@@ -654,6 +669,7 @@ app.whenReady().then(() => {
     matters.start();
     feed.start();
     meetings.start();
+    delegations.start();
     updater.start();
     rulesFeed?.start();
     // `--import <file.csv|.xlsx>` imports time entries at launch, as the Time page's Import entries does (verification, demos).
@@ -677,7 +693,7 @@ app.whenReady().then(() => {
 
     app.on("second-instance", () => showWindow(store));
     app.on("activate", () => showWindow(store));
-    app.on("before-quit", () => { quitting = true; sync.stop(); feed.stop(); meetings.stop(); matters.stop(); rulesFeed?.stop(); updater.stop(); capture.shutdown(); releaseLock?.(); void flushErrorReports(); });
+    app.on("before-quit", () => { quitting = true; sync.stop(); feed.stop(); meetings.stop(); delegations.stop(); matters.stop(); rulesFeed?.stop(); updater.stop(); capture.shutdown(); releaseLock?.(); void flushErrorReports(); });
     // A signal (a kill, the harness's timeout) quits like a person would, so the cleanup above runs; it also keeps the
     // Honeybadger SDK's own signal listener from exiting the process on its own, which it does only when no one else listens.
     for (const signal of ["SIGTERM", "SIGINT"] as const) process.on(signal, () => app.quit());

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { applyRules, uiRows } from "@shared/applyRules";
 import { invoiceHtml, invoiceRows, timeSheetHtml } from "@shared/invoiceHtml";
+import { emptyWorkspace, setBilling } from "@shared/model";
 import { manattDay } from "../shared/__fixtures__/manattDay";
 import { docxRows, timeSheetDocx } from "./docx";
 import { unzip } from "./xlsx";
@@ -115,5 +116,27 @@ describe("the DOCX time sheet under Kestrel's rules on a Northlake matter", asyn
 
     it("says the rules are applied for comparison", () => {
         expect(doc).toContain("Kestrel Valley Health rules applied to this matter for comparison, as tracked changes by Lawdie.");
+    });
+});
+
+describe("time sheets spanning multiple months", () => {
+    it("prints the full inclusive date span in both HTML and DOCX, while a single day prints once", async () => {
+        const w = manattDay();
+        const single = applyRules(w, day, "generic");
+        expect(timeSheetHtml(w, w.invoice!, null, single)).toContain(" · 10/26/2026<br />");
+
+        const multi = emptyWorkspace();
+        setBilling(multi, { firm: { name: "Lawdie LLP", address: ["100 Main St"] }, timekeeper: { name: "R. Delacroix", title: "Partner" } });
+        multi.projects.push({ id: "p1", name: "Matter p1", client: "Acme Inc.", color: "#000", hourlyRate: 500, archived: false });
+        multi.entries.push(
+            { id: "e1", description: "October research", projectID: "p1", startedAt: "2026-10-05T14:00:00.000Z", endedAt: "2026-10-05T15:00:00.000Z", billable: true, hourlyRate: 500, source: "desktop", activityID: null },
+            { id: "e2", description: "November drafting", projectID: "p1", startedAt: "2026-11-02T14:00:00.000Z", endedAt: "2026-11-02T16:00:00.000Z", billable: true, hourlyRate: 500, source: "desktop", activityID: null },
+        );
+        const bill = applyRules(multi, null, "generic", { projectID: "p1", from: null, to: null });
+        const terms = { ...w.invoice!, firm: { name: "Lawdie LLP", address: ["100 Main St"] }, matter: "Matter p1", matterName: "Matter p1", through: "November 2, 2026" };
+        expect(timeSheetHtml(multi, terms, null, bill)).toContain(" · 10/5/2026 to 11/2/2026<br />");
+        const buf = await timeSheetDocx(multi, terms, null, new Date("2026-11-03T12:00:00Z"), bill);
+        const doc = words(unzip(buf).get("word/document.xml")!.toString("utf8"));
+        expect(doc).toContain("10/5/2026 to 11/2/2026 · Generic: standard rates, no client rules applied.");
     });
 });

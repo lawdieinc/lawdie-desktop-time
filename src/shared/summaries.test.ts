@@ -20,12 +20,15 @@ function workspace(activities: Activity[], screenshots = true): Workspace {
 }
 
 describe("which sittings are summarised", () => {
-    it("asks about finished, pending work of a minute or more, newest first, never Personal, reviewed or already summarised", () => {
+    it("asks about finished, pending work of a minute or more (or triggered), newest first, never Personal, read-only mail, reviewed or already summarised", () => {
         const later = activity({ startedAt: iso(1000), endedAt: iso(1600) });
         const first = activity();
+        const triggeredShort = activity({ startedAt: iso(1700), endedAt: iso(1720), triggers: ["saved"] });
         const w = workspace([
+            triggeredShort,
             later, first,
             activity({ endedAt: iso(30) }),
+            activity({ ownerID: "com.microsoft.Outlook", app: "Outlook", title: "Inbox", mailReadOnly: true }),
             activity({ disposition: "kept" }),
             activity({ disposition: "dismissed" }),
             activity({ matter: PERSONAL, matterBy: "person" }),
@@ -33,8 +36,8 @@ describe("which sittings are summarised", () => {
             activity({ title: null }),
         ], false);
         const r = summaryRequest(w)!;
-        expect(r.ids).toEqual([later.id, first.id]);
-        expect(r.body.sittings[1]).toMatchObject({ id: first.id, app: "Word", title: "Lease v3.docx", seconds: 600, matter: null });
+        expect(r.ids).toEqual([triggeredShort.id, later.id, first.id]);
+        expect(r.body.sittings[2]).toMatchObject({ id: first.id, app: "Word", title: "Lease v3.docx", seconds: 600, matter: null });
         expect(r.shots).toEqual({});
         expect(summaryRequest(w, new Set(r.ids))).toBeNull();
     });
@@ -109,11 +112,19 @@ describe("the answer", () => {
         expect(itemSummaries(items)).toEqual(["Read the client's email", "Revised the lease"]);
     });
 
-    it("a bad summary fails validation", () => {
-        const w = workspace([activity({ summary: { text: "", source: "kiwi" } })]);
-        expect(() => validate(w)).toThrow();
-        w.activities[0].summary = { text: "x".repeat(201), source: "kiwi" };
-        expect(() => validate(w)).toThrow();
+    it("preserves periods on multi-sentence summaries and validates SUMMARY_MAX (600)", () => {
+        const multi = "Revised indemnity clause 9.2 in Smith lease draft. Updated liability cap to $500,000 and reviewed limitation carve-outs.";
+        const a = activity();
+        const w = workspace([a]);
+        const r = summaryRequest(w)!;
+        expect(applySummaries(w, r, { summaries: [{ id: a.id, text: multi }] })).toEqual([a.id]);
+        expect(a.summary?.text).toBe(multi);
+        expect(() => validate(w)).not.toThrow();
+
+        const bad = workspace([activity({ summary: { text: "", source: "kiwi" } })]);
+        expect(() => validate(bad)).toThrow();
+        bad.activities[0].summary = { text: "x".repeat(601), source: "kiwi" };
+        expect(() => validate(bad)).toThrow();
     });
 });
 
@@ -137,17 +148,20 @@ describe("where a summary goes", () => {
 });
 
 describe("several screenshots of a sitting (2026-11-22)", () => {
-    it("sends up to three spread across it, in time order, and counts each toward the request's limit", () => {
+    it("sends up to five on 5+ min sittings (up to three under 5 min), in time order, and counts each toward the request's limit", () => {
         const long = activity({ endedAt: iso(3600) });
         long.screenshots = [0, 300, 600, 900, 1200, 1500, 1800, 2100, 2400, 2700, 3000, 3300].map((s) => shot(long.id, s));
         const w = workspace([long]);
-        expect(summaryShots(w, long)).toEqual([shot(long.id, 600), shot(long.id, 1800), shot(long.id, 3000)]);
+        expect(summaryShots(w, long)).toEqual([shot(long.id, 300), shot(long.id, 1200), shot(long.id, 1800), shot(long.id, 2400), shot(long.id, 3300)]);
+        const brief = activity({ endedAt: iso(240) });
+        brief.screenshots = [10, 60, 120, 180, 230].map((s) => shot(brief.id, s));
+        expect(summaryShots(workspace([brief]), brief)).toHaveLength(3);
         const two = activity(); two.screenshots = [shot(two.id, 400), shot(two.id, 100)];
         expect(summaryShots(workspace([two]), two)).toEqual([shot(two.id, 100), shot(two.id, 400)]);
-        // Twelve sittings of three each: the request stops at SUMMARY_IMAGES pictures, the last one trimmed.
-        const many = Array.from({ length: 12 }, (_, k) => { const a = activity({ startedAt: iso(k * 4000), endedAt: iso(k * 4000 + 3600) }); a.screenshots = [600, 1800, 3000].map((s) => shot(a.id, k * 4000 + s)); return a; });
+        // Twelve sittings of five each: the request stops at SUMMARY_IMAGES (20) pictures.
+        const many = Array.from({ length: 12 }, (_, k) => { const a = activity({ startedAt: iso(k * 4000), endedAt: iso(k * 4000 + 3600) }); a.screenshots = [300, 1200, 1800, 2400, 3300].map((s) => shot(a.id, k * 4000 + s)); return a; });
         const r = summaryRequest(workspace(many))!;
         expect(Object.values(r.shots).flat()).toHaveLength(SUMMARY_IMAGES);
-        expect(Object.values(r.shots).map((x) => x.length).sort()).toEqual([2, 3, 3, 3, 3, 3, 3]);
+        expect(Object.values(r.shots).map((x) => x.length).sort()).toEqual([5, 5, 5, 5]);
     });
 });

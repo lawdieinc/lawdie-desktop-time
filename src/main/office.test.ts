@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { OfficeProbe, PROBE_CACHE_MS, officeApp, officeExcerpt, parseProbeOutput } from "./office";
+import { OfficeProbe, PROBE_CACHE_MS, officeApp, officeExcerpt, parseOfficeProbe, parseProbeOutput } from "./office";
 
 describe("officeApp", () => {
     it("recognises the four Office apps by macOS bundle id and Windows executable", () => {
@@ -47,6 +47,24 @@ describe("parseProbeOutput", () => {
     it("bounds the excerpt", () => {
         const out = `NAME=a.docx\nPATH=/a.docx\nTEXT=${"x".repeat(5000)}`;
         expect(parseProbeOutput(out)?.excerpt).toHaveLength(600);
+    });
+
+    it("parses SAVED and MODE metadata as well as SharePoint URLs while keeping parseProbeOutput compatible", () => {
+        const wordOut = "NAME=Motion.docx\nPATH=https://tenant.sharepoint.com/sites/matter/Motion.docx\nSAVED=false\nMODE=\nTEXT=Section 2";
+        expect(parseOfficeProbe(wordOut, "word")).toEqual({
+            document: { name: "Motion.docx", path: "https://tenant.sharepoint.com/sites/matter/Motion.docx", excerpt: "Section 2" },
+            saved: false,
+        });
+        expect(parseProbeOutput(wordOut, "word")).toEqual({
+            name: "Motion.docx",
+            path: "https://tenant.sharepoint.com/sites/matter/Motion.docx",
+            excerpt: "Section 2",
+        });
+        const mailOut = "NAME=Re: Settlement\nPATH=\nSAVED=\nMODE=compose\nTEXT=Dana · Re: Settlement · Attached";
+        expect(parseOfficeProbe(mailOut, "outlook")).toEqual({
+            document: { name: "Re: Settlement", path: null, excerpt: "Dana · Re: Settlement · Attached" },
+            mailMode: "compose",
+        });
     });
 });
 

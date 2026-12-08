@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { emptyWorkspace, invoiceIssued, nextInvoiceNumber, setBilling, setBillingFile, updateProject, validate, WorkspaceError, type Project, type TimeEntry, type Workspace } from "./model";
 import { billable, contextOf, termsFor, termsOf } from "./invoice";
 import { applyRules } from "./applyRules";
+import { billDateBounds } from "./dateRange";
 import { logoCandidates, siteURL } from "./logo";
 
 const project = (id: string, extra: Partial<Project> = {}): Project => ({ id, name: `Matter ${id}`, client: "Acme Inc.", color: "#000", hourlyRate: 500, archived: false, ...extra });
@@ -85,6 +86,18 @@ describe("an invoice for one matter over a period", () => {
         expect(bill.totals).toEqual({ hours: 3, billedHours: 3, fees: 1500 });
         expect(bill.scope).toEqual({ projectID: "a", from: "2026-10-01", to: "2026-10-31" });
         expect(applyRules(w, "2026-10-20", "generic").totals.fees).toBe(1500);
+    });
+
+    it("bills all kept entries for a matter across months when from and to are null, and derives terms and bounds", () => {
+        const w = firm();
+        const scope = { projectID: "a", from: null, to: null };
+        expect(billable(w, scope).map((e) => e.id)).toEqual(["e1", "e2", "e4"]);
+        const bill = applyRules(w, null, "generic", scope);
+        expect(bill.totals).toEqual({ hours: 4, billedHours: 4, fees: 2000 });
+        expect(bill.scope).toEqual(scope);
+        const bounds = billDateBounds(bill.lines, scope);
+        expect(bounds).toEqual({ from: "2026-10-05", to: "2026-11-02" });
+        expect(termsFor(w, w.projects[0], bounds.to, nextInvoiceNumber(w)).through).toBe("November 2, 2026");
     });
 });
 

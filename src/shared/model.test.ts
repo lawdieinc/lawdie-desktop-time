@@ -4,8 +4,8 @@ import {
     recover, saveEntry, seconds, secondsWithin, startTimer, stopTimer, stretchSpan, stretchesOf, syncBatches, syncRequest, validate, WorkspaceError, type Activity, type TimeEntry, type Workspace,
     MANUAL_OWNER_ID,
 } from "./model";
-import { applyDrafts, applyInsights, applyMatters, captureHint, describeItem, draftRequest, inboxOf, insightRequest, knownMatters, matterRequest, sittingLine, toReview } from "./matters";
-import { existingMatter, keepSeparate, keptMatch, mergeIntoEntry, renameMatterNamed, describeActivities, descriptionOf, IDLE_FLAG_SECONDS, endedText, idleSeconds, PERSONAL, SCHEMA_VERSION, SCREEN_TEXT_MAX, archiveProject, screenRecordingAttempt, cleanDocument, cleanScreenText, redact, mergeProjects, parseScreenText, setMatter, updateProject } from "./model";
+import { applyDrafts, applyInsights, applyMatters, captureHint, describeItem, draftRequest, foldBriefSittings, inboxOf, insightRequest, knownMatters, matterRequest, sittingLine, toReview } from "./matters";
+import { existingMatter, keepSeparate, keptMatch, markActivityTrigger, mergeIntoEntry, renameMatterNamed, describeActivities, descriptionOf, IDLE_FLAG_SECONDS, endedText, idleSeconds, PERSONAL, SCHEMA_VERSION, SCREEN_TEXT_MAX, archiveProject, screenRecordingAttempt, cleanDocument, cleanScreenText, redact, mergeProjects, parseScreenText, setMatter, setScreenshotError, updateProject } from "./model";
 import { duration, keepBounds } from "./format";
 import { activeCall, callApp, parseMacRecording, parseWindowsRecording } from "./calls";
 import { KiwiClient, KiwiFailure, PRODUCTS, destinationLabel, isDestination, normalizeServerURL, productsFor, type Product } from "./kiwi";
@@ -477,12 +477,12 @@ describe("stretches", () => {
         ];
         const { stretches, short } = stretchesOf(acts);
         expect(stretches.map((st) => [st.name, st.sittings, st.seconds])).toEqual([
-            ["Hollis letter.docx", 1, 300],
-            ["Brantley schedule.xlsx", 2, 570],
             ["Hollis letter.docx", 2, 1200],
+            ["Brantley schedule.xlsx", 2, 570],
+            ["Hollis letter.docx", 1, 300],
         ]);
-        expect(stretches[2].activityIDs).toEqual(["a", "c"]);
-        expect(stretches[2]).toMatchObject({ startedAt: iso(0), endedAt: iso(1500), endedBy: "switched" });
+        expect(stretches[0].activityIDs).toEqual(["a", "c"]);
+        expect(stretches[0]).toMatchObject({ startedAt: iso(0), endedAt: iso(1500), endedBy: "switched" });
         expect(short.map((st) => [st.name, st.seconds])).toEqual([["Slack", 30]]);
     });
 
@@ -490,7 +490,7 @@ describe("stretches", () => {
         const mail = (id: string, start: number, end: number, subject: string) => seg(id, start, end, subject, "Microsoft Outlook", { ownerID: "com.microsoft.Outlook", document: null, title: subject });
         const acts = [mail("m1", 0, 40, "RE: Latitude SPA"), mail("m2", 40, 70, "Lunch?"), mail("m3", 70, 120, "FW: Board pack"), seg("w", 120, 400, "Latitude SPA.docx"), mail("m4", 400, 430, "RE: Latitude SPA")];
         const { stretches, short } = stretchesOf(acts);
-        expect(stretches.map((st) => [st.name, st.sittings, st.seconds, st.document])).toEqual([["Latitude SPA.docx", 1, 280, { name: "Latitude SPA.docx", path: null, excerpt: null }], ["Microsoft Outlook", 4, 150, null]]);
+        expect(stretches.map((st) => [st.name, st.sittings, st.seconds, st.document])).toEqual([["Microsoft Outlook", 4, 150, null], ["Latitude SPA.docx", 1, 280, { name: "Latitude SPA.docx", path: null, excerpt: null }]]);
         expect(short).toEqual([]);
     });
 
@@ -606,7 +606,7 @@ describe("matters", () => {
         expect(inbox.groups).toHaveLength(1);
         const g = inbox.groups[0];
         expect([g.matter, g.seconds, g.sittings, g.apps]).toEqual(["Princess Pillow", 60 + 180 + 4 + 30, 4, ["Microsoft Outlook", "Microsoft Word", "Acrobat"]]);
-        expect(g.documents.map((d) => [d.name, d.activityIDs.length])).toEqual([["Princess Pillow licence v3.docx", 1], ["RE: Princess Pillow licence", 2], ["Pillow exhibit A.pdf", 1]]);
+        expect(g.documents.map((d) => [d.name, d.activityIDs.length])).toEqual([["RE: Princess Pillow licence", 2], ["Princess Pillow licence v3.docx", 1], ["Pillow exhibit A.pdf", 1]]);
         expect(inbox.stretches.map((st) => st.activityIDs)).toEqual([["x1"]]);
         expect(inbox.short.map((st) => st.activityIDs)).toEqual([["f1"]]);
         expect(toReview(w.activities)).toBe(2);
@@ -614,6 +614,26 @@ describe("matters", () => {
         setMatter(w, ["p1"], null);
         expect(inboxOf(w.activities).groups[0].sittings).toBe(3);
         expect(inboxOf(w.activities).short.flatMap((st) => st.activityIDs)).toContain("p1");
+    });
+
+    it("orders groups, documents, stretches, short hops, and personal groups chronologically from earliest to latest", () => {
+        const acts = [
+            activity({ id: "p-late", matter: PERSONAL, app: "Safari", title: "News", startedAt: iso(900), endedAt: iso(960) }),
+            activity({ id: "s-late", app: "Slack", title: "Ping", startedAt: iso(800), endedAt: iso(815) }),
+            activity({ id: "u-late", app: "Microsoft Excel", document: doc("Later.xlsx"), startedAt: iso(600), endedAt: iso(720) }),
+            activity({ id: "m2-late", matter: "Beta", app: "Microsoft Word", document: doc("Beta.docx"), startedAt: iso(500), endedAt: iso(590) }),
+            activity({ id: "m1-b", matter: "Alpha", app: "Microsoft Word", document: doc("Longer.docx"), startedAt: iso(200), endedAt: iso(400) }),
+            activity({ id: "s-early", app: "Finder", title: "Desktop", startedAt: iso(150), endedAt: iso(160) }),
+            activity({ id: "u-early", app: "Microsoft Word", document: doc("Earlier.docx"), startedAt: iso(100), endedAt: iso(180) }),
+            activity({ id: "p-early", matter: PERSONAL, app: "Music", title: "Jazz", startedAt: iso(50), endedAt: iso(90) }),
+            activity({ id: "m1-a", matter: "Alpha", app: "Microsoft Outlook", document: doc("Shorter.msg"), startedAt: iso(0), endedAt: iso(40) }),
+        ];
+        const inbox = inboxOf(acts);
+        expect(inbox.groups.map((g) => g.matter)).toEqual(["Alpha", "Beta"]);
+        expect(inbox.groups[0].documents.map((d) => d.name)).toEqual(["Shorter.msg", "Longer.docx"]);
+        expect(inbox.stretches.map((st) => st.name)).toEqual(["Earlier.docx", "Later.xlsx"]);
+        expect(inbox.short.map((st) => st.name)).toEqual(["Desktop", "Ping"]);
+        expect(inbox.personal.map((g) => g.activityIDs)).toEqual([["p-early", "p-late"]]);
     });
 
     it("puts a matter whose whole day is under a minute with the brief touches, not in its own row", () => {
@@ -989,7 +1009,7 @@ describe("CSV export of kept time", () => {
 describe("screenshots", () => {
     const shooting = (): Workspace => { const w = capturing(); w.preferences.captureScreenshots = true; return w; };
 
-    it("are off unless switched on, skip a glance, then come every five minutes", async () => {
+    it("are off unless switched on, skip a glance (<5s), then come every two minutes", async () => {
         const { screenshotDue, addScreenshot, SCREENSHOT_EVERY_MS } = await import("./model");
         const off = capturing();
         observe(off, WORD, at(0), 0); observe(off, WORD, at(60), 0);
@@ -997,16 +1017,31 @@ describe("screenshots", () => {
 
         const w = shooting();
         observe(w, WORD, at(0), 0);
-        observe(w, WORD, at(10), 0);
-        expect(screenshotDue(w, at(10))).toBeNull(); // a glance gets none
-        observe(w, WORD, at(20), 0);
-        const first = screenshotDue(w, at(20))!;
-        expect(first).toBe(`${w.currentActivity!.id}-${at(20)}.jpg`);
+        observe(w, WORD, at(4), 0);
+        expect(screenshotDue(w, at(4))).toBeNull(); // a sub-5s glance gets none
+        observe(w, WORD, at(5), 0);
+        const first = screenshotDue(w, at(5))!;
+        expect(first).toBe(`${w.currentActivity!.id}-${at(5)}.jpg`);
         expect(addScreenshot(w, first)).toBe(true);
-        observe(w, WORD, at(25), 0);
-        expect(screenshotDue(w, at(25))).toBeNull();
-        const later = at(20) + SCREENSHOT_EVERY_MS;
+        observe(w, WORD, at(10), 0);
+        expect(screenshotDue(w, at(10))).toBeNull();
+        const later = at(5) + SCREENSHOT_EVERY_MS;
         expect(screenshotDue(w, later)).toBe(`${w.currentActivity!.id}-${later}.jpg`);
+    });
+
+    it("records a screenshot failure reason when none exist and clears it once a screenshot lands", async () => {
+        const { addScreenshot } = await import("./model");
+        const w = shooting();
+        observe(w, WORD, at(0), 0);
+        observe(w, WORD, at(5), 0);
+        const name = `${w.currentActivity!.id}-${at(5)}.jpg`;
+        expect(setScreenshotError(w, name, "window not available")).toBe(true);
+        expect(w.currentActivity!.shotError).toBe("window not available");
+        expect(() => validate(w)).not.toThrow();
+        expect(addScreenshot(w, name)).toBe(true);
+        expect(w.currentActivity!.shotError).toBeUndefined();
+        // Once a screenshot exists, an error does not overwrite it.
+        expect(setScreenshotError(w, name, "later failure")).toBe(false);
     });
 
     it("attach to the segment they show, still pending; never to reviewed time or something else", async () => {
@@ -1094,12 +1129,28 @@ describe("an item inside a matter's row", () => {
         expect(sittingLine([summed])).toEqual({ lead: "Switched to Microsoft Excel", what: ["Reconciled Harmon damages figures"], fromText: false });
         expect(sittingLine([{ ...base, app: "Added by you", ownerID: MANUAL_OWNER_ID }]).lead).toBe("Added by you");
         const bare: Activity = { ...base };
+        const titled: Activity = { ...base, title: "Damages v2.xlsx" };
+        expect(sittingLine([titled])).toEqual({ lead: "Switched to Microsoft Excel", what: ["Damages v2.xlsx"], fromText: true });
+        expect(sittingLine([{ ...base, document: { name: "Damages v3.xlsx", path: null, excerpt: null } }])).toEqual({ lead: "Switched to Microsoft Excel", what: ["Damages v3.xlsx"], fromText: true });
         const off = { captureDocuments: false, captureScreenText: false, captureScreenshots: false, suggestMatters: false };
         expect(captureHint(off, [bare])).toEqual(["Read Office document details", "Take screenshots", "AI suggestions"]);
         expect(captureHint(off, [{ ...bare, app: "Acrobat", ownerID: "com.adobe.Acrobat.Pro" }])).toEqual(["Read on-screen text", "Take screenshots", "AI suggestions"]);
         expect(captureHint({ ...off, captureDocuments: true, captureScreenshots: true, suggestMatters: true }, [bare])).toEqual([]);
         expect(captureHint(off, [cells])).toEqual([]);
         expect(captureHint(off, [{ ...bare, ownerID: "C:\\Program Files\\Microsoft Office\\root\\Office16\\EXCEL.EXE" }])[0]).toBe("Read Office document details");
+    });
+
+    it("folds consecutive brief looks into one collapsible group while preserving single brief sittings", () => {
+        const item = (id: string, start: number, end: number) => ({ id, startedAt: iso(start), endedAt: iso(end) });
+        const folded = foldBriefSittings(
+            [item("b1", 0, 10), item("b2", 20, 35), item("long", 40, 200), item("b3", 210, 225)],
+            (x) => x.id !== "long",
+        );
+        expect(folded).toEqual([
+            { kind: "brief", items: [item("b1", 0, 10), item("b2", 20, 35)], seconds: 25 },
+            { kind: "item", item: item("long", 40, 200) },
+            { kind: "item", item: item("b3", 210, 225) },
+        ]);
     });
 
     it("says what it was, when, where the time went and idle, with some of its text apart", () => {
@@ -1117,5 +1168,38 @@ describe("an item inside a matter's row", () => {
         expect(describeItem([activity({ startedAt: iso(0), endedAt: iso(600) }), activity({ startedAt: iso(1200), endedAt: iso(1800) })]).facts).toMatch(/^between .* and .* · switched apps$/);
         expect(describeItem([activity({ endedBy: "" })])).toEqual({ facts: expect.stringMatching(/^[\d:]+ [AP]M–[\d:]+ [AP]M$/), text: null });
         expect(describeItem([])).toEqual({ facts: "", text: null });
+    });
+});
+
+describe("read-only email vs compose and billable save/compose/sent triggers", () => {
+    it("splits read-only email from compose, excludes read-only from To review and sync, and keeps triggered short sittings billable", () => {
+        const w = capturing();
+        w.preferences.captureTitles = true;
+        w.preferences.captureDocuments = true;
+        // Read-only email stay
+        observe(w, { app: "Microsoft Outlook", ownerID: "com.microsoft.Outlook", title: "Inbox", mailMode: "read" }, at(0), 0);
+        observe(w, { app: "Microsoft Outlook", ownerID: "com.microsoft.Outlook", title: "Inbox", mailMode: "read" }, at(120), 0);
+        // Switching to compose splits cleanly and records "composed"
+        observe(w, { app: "Microsoft Outlook", ownerID: "com.microsoft.Outlook", title: "RE: Settlement", document: { name: "RE: Settlement", path: null, excerpt: null }, mailMode: "compose" }, at(125), 0);
+        const composeID = w.currentActivity!.id;
+        observe(w, { app: "Microsoft Outlook", ownerID: "com.microsoft.Outlook", title: "RE: Settlement", mailMode: "compose" }, at(140), 0); // 15s (under NOISE_SECONDS!)
+        // Returning to read closes compose and lets us mark it "sent"
+        observe(w, { app: "Microsoft Outlook", ownerID: "com.microsoft.Outlook", title: "Inbox", mailMode: "read" }, at(145), 0);
+        expect(markActivityTrigger(w, composeID, "sent")).toBe(true);
+        // Short Word save trigger (20s)
+        observe(w, { app: "Microsoft Word", ownerID: "com.microsoft.Word", title: "Motion.docx", triggers: ["saved"] }, at(200), 0);
+        observe(w, { app: "Microsoft Word", ownerID: "com.microsoft.Word", title: "Motion.docx" }, at(220), 0);
+        closeActivity(w, at(220), "paused");
+
+        expect(() => validate(w)).not.toThrow();
+        const readOnly = w.activities.filter((a) => a.mailReadOnly);
+        expect(readOnly.length).toBeGreaterThanOrEqual(1);
+        const inbox = inboxOf(w.activities);
+        // Read-only email is excluded from To review, while sub-minute compose+sent and Word save stay in stretches (not short).
+        expect(inbox.stretches.map((s) => s.id)).toEqual([composeID, expect.any(String)]);
+        expect(inbox.short).toEqual([]);
+        expect(matterRequest(w)!.ids).not.toContain(readOnly[0].id);
+        expect(syncRequest(w, "test").activities.map((a) => a.id)).not.toContain(readOnly[0].id);
+        expect(w.activities.find((a) => a.id === composeID)?.triggers).toEqual(["composed", "sent"]);
     });
 });

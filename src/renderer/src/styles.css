@@ -85,7 +85,7 @@ input, select { padding: 9px 11px; border: 1px solid var(--line); border-radius:
 .check { font-size: 13px; } .check input { flex: 0 0 auto; }
 .toggle { width: 38px; height: 22px; border-radius: 11px; border: 0; background: #d8d1c7; position: relative; padding: 0; flex-shrink: 0; } .toggle span { position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: left 0.15s; } .toggle.on { background: var(--accent); } .toggle.on span { left: 18px; }
 .setting { display: flex; align-items: center; gap: 30px; padding: 12px 0; border-top: 1px solid var(--line); } .setting:first-of-type { border-top: 0; }
-.segmented { display: inline-flex; background: var(--raised); border-radius: 8px; padding: 2px; } .segmented button { border: 0; background: transparent; padding: 6px 14px; border-radius: 6px; font-size: 13px; color: var(--muted); } .segmented button.active { background: #fff; color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06); }
+.segmented { display: inline-flex; background: var(--raised); border-radius: 8px; padding: 2px; } .field > .segmented { align-self: flex-start; } .segmented button { border: 0; background: transparent; padding: 6px 14px; border-radius: 6px; font-size: 13px; color: var(--muted); white-space: nowrap; } .segmented button.active { background: #fff; color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06); }
 .chips { display: flex; flex-wrap: wrap; gap: 9px; } .chip { display: inline-flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 7px; background: var(--raised); color: var(--muted); font-size: 11px; } .chip button { border: 0; background: none; color: inherit; padding: 0; }
 
 .entry, .activity { display: flex; align-items: center; gap: 13px; padding: 14px 0; border-bottom: 1px solid var(--line); }
@@ -113,6 +113,16 @@ input, select { padding: 9px 11px; border: 1px solid var(--line); border-radius:
 .sitting { position: relative; display: flex; align-items: center; gap: 10px; padding: 7px 0 7px 22px; }
 .sitting::before { content: ""; position: absolute; left: 4px; top: 0; bottom: 0; width: 2px; background: var(--line); }
 .sitting-dot { position: absolute; left: 0; top: 50%; width: 10px; height: 10px; margin-top: -5px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--bg); }
+.sitting-dot.muted { background: var(--muted); opacity: 0.5; }
+.sitting.brief-fold button.link { text-align: left; }
+.delegation-row { align-items: flex-start; }
+.delegation-preview { margin: 4px 0 2px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.delegation-links { margin: 4px 0 8px; }
+.delegation-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.delegation-form input:not([type="checkbox"]) { font: inherit; font-size: 13px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 7px; background: rgba(255, 255, 255, 0.75); color: var(--text); }
+.delegation-desc { flex: 2 1 260px; min-width: 200px; }
+.delegation-matter { flex: 1 1 150px; min-width: 130px; }
+.delegation-hours { width: 76px; }
 .sitting-gap { position: relative; display: flex; align-items: center; padding: 2px 0 2px 22px; }
 .sitting-gap .sitting-rail { position: absolute; left: 4px; top: 0; bottom: 0; width: 2px; background: repeating-linear-gradient(to bottom, var(--line) 0 3px, transparent 3px 6px); }
 /* Always there (a hidden control is a missing one), quieter until the row is pointed at. */

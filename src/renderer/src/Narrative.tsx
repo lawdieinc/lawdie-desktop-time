@@ -168,7 +168,7 @@ export function NarrativeEntry({ entry, w, draft, setDraft, onDetails, meta, rea
 function WhyBody({ entry, w, focus, setFocus, parts, asParts }: { entry: TimeEntry; w: Workspace; focus: Focus; setFocus: (f: Focus) => void; parts: NarrativePart[]; asParts: boolean }): ReactNode {
     const [message, setMessage] = useState<string | null>(null);
     const [drafting, setDrafting] = useState(false);
-    const work = entry.work ?? [];
+    const work = [...(entry.work ?? [])].sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt));
     // Sources that are not a work stretch (a seed's emails, meetings and transcripts); the rest show on their work row.
     const others = (entry.sources ?? []).filter((s) => !work.some((x) => x.sourceID === s.id));
     const total = work.reduce((n, x) => n + x.minutes, 0);

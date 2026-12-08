@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer } from "electron";
 import type { AppState } from "@shared/state";
 import type { BillingSetup, EntryChange, KeepInput, KeepLine, Preferences, ProjectChange } from "@shared/model";
+import type { KeepDelegationInput } from "@shared/delegations";
 import type { BillScope } from "@shared/invoice";
 import type { ApproveReport } from "@shared/keep";
 import type { ClientRuleInput, RulebookInput } from "@shared/clientRulebooks";
@@ -13,6 +14,9 @@ import type { AppChoice } from "@shared/appExclusions";
 export const api = {
     importNow: (): Promise<void> => ipcRenderer.invoke("importNow"),
     meetingsNow: (): Promise<void> => ipcRenderer.invoke("meetingsNow"),
+    delegationsNow: (): Promise<void> => ipcRenderer.invoke("delegationsNow"),
+    keepDelegation: (id: string, input: KeepDelegationInput): Promise<boolean> => ipcRenderer.invoke("keepDelegation", id, input),
+    dismissDelegation: (id: string): Promise<boolean> => ipcRenderer.invoke("dismissDelegation", id),
     joinMatter: (localID: string, kiwiID: string): Promise<boolean> => ipcRenderer.invoke("joinMatter", localID, kiwiID),
     undoJoin: (localID: string): Promise<boolean> => ipcRenderer.invoke("undoJoin", localID),
     declineJoin: (localID: string): Promise<boolean> => ipcRenderer.invoke("declineJoin", localID),

@@ -19,6 +19,7 @@ import type { DocumentInfo } from "@shared/model";
 import { EXCERPT_MAX, cleanDocument } from "@shared/model";
 
 export type OfficeApp = "word" | "excel" | "powerpoint" | "outlook";
+export type OfficeProbeResult = { document: DocumentInfo | null; saved?: boolean; mailMode?: "compose" | "read" };
 
 const MAC_BUNDLES: Record<string, OfficeApp> = {
     "com.microsoft.word": "word",
@@ -65,7 +66,7 @@ try
   set thePath to POSIX path of (thePath as alias)
 end try
 if (length of theContent) > ${RAW_MAX} then set theContent to text 1 thru ${RAW_MAX} of theContent
-return "NAME=" & theName & linefeed & "PATH=" & thePath & linefeed & "TEXT=" & theContent`;
+return "NAME=" & theName & linefeed & "PATH=" & thePath & linefeed & "SAVED=" & theSaved & linefeed & "MODE=" & theMode & linefeed & "TEXT=" & theContent`;
 
 
 const MAC_SCRIPTS: Record<OfficeApp, string> = {
@@ -73,11 +74,20 @@ const MAC_SCRIPTS: Record<OfficeApp, string> = {
 set theName to ""
 set thePath to ""
 set theContent to ""
+set theSaved to ""
+set theMode to ""
 tell application "Microsoft Word"
   if not (exists active document) then return ""
   set theDoc to active document
-  set theName to name of theDoc
-  set thePath to full name of theDoc
+  try
+    set theName to name of theDoc
+  end try
+  try
+    set thePath to full name of theDoc
+  end try
+  try
+    set theSaved to (saved of theDoc as text)
+  end try
   -- The text around the cursor: what is being worked on, not the document's first lines.
   try
     set docEnd to end of content of text object of theDoc
@@ -98,11 +108,20 @@ ${MAC_FINISH}`,
 set theName to ""
 set thePath to ""
 set theContent to ""
+set theSaved to ""
+set theMode to ""
 tell application "Microsoft Excel"
   if not (exists active workbook) then return ""
   set theBook to active workbook
-  set theName to name of theBook
-  set thePath to full name of theBook
+  try
+    set theName to name of theBook
+  end try
+  try
+    set thePath to full name of theBook
+  end try
+  try
+    set theSaved to (saved of theBook as text)
+  end try
   set theSheet to ""
   set theAddress to ""
   set theRows to {}
@@ -135,11 +154,20 @@ ${MAC_FINISH}`,
 set theName to ""
 set thePath to ""
 set theContent to ""
+set theSaved to ""
+set theMode to ""
 tell application "Microsoft PowerPoint"
   if not (exists active presentation) then return ""
   set theDeck to active presentation
-  set theName to name of theDeck
-  set thePath to full name of theDeck
+  try
+    set theName to name of theDeck
+  end try
+  try
+    set thePath to full name of theDeck
+  end try
+  try
+    set theSaved to (saved of theDeck as text)
+  end try
   -- The slide on screen: its number, then the text of each shape on it.
   set parts to {}
   try
@@ -162,7 +190,17 @@ set theName to ""
 set thePath to ""
 set theContent to ""
 set theSender to ""
+set theSaved to ""
+set theMode to "read"
 tell application "Microsoft Outlook"
+  set winName to ""
+  try
+    set winName to name of window 1
+  end try
+  if winName is "Reminders" then return "NAME=" & linefeed & "PATH=" & linefeed & "SAVED=" & linefeed & "MODE=read" & linefeed & "TEXT="
+  try
+    if (class of window 1) is draft window then set theMode to "compose"
+  end try
   set theItem to missing value
   -- An item open in its own window first (legacy Outlook exposes it as the window's
   -- object), else whatever is selected in the list.
@@ -170,10 +208,15 @@ tell application "Microsoft Outlook"
     set theItem to object of window 1
   end try
   if theItem is missing value then
-    set theItems to selected objects
-    if (count of theItems) is 0 then return ""
-    set theItem to item 1 of theItems
+    try
+      set theItems to selected objects
+      if (count of theItems) > 0 then set theItem to item 1 of theItems
+    end try
   end if
+  if theItem is missing value then return "NAME=" & linefeed & "PATH=" & linefeed & "SAVED=" & linefeed & "MODE=" & theMode & linefeed & "TEXT="
+  try
+    if (class of theItem) is outgoing message then set theMode to "compose"
+  end try
   try
     set theName to subject of theItem
   end try
@@ -193,14 +236,21 @@ const WIN_SCRIPTS: Record<OfficeApp, string> = {
 $a = [Runtime.InteropServices.Marshal]::GetActiveObject('Word.Application')
 $d = $a.ActiveDocument
 if ($d -eq $null) { exit 0 }
-$t = ''
+$t = ''; $n = ''; $p = ''; $s = ''
+try { $n = $d.Name } catch {}
+try { $p = $d.FullName } catch {}
+try { $s = if ($d.Saved) { 'true' } else { 'false' } } catch {}
 try { $here = $a.Selection.Start; $t = $d.Range([Math]::Max(0, $here - 200), [Math]::Min($d.Content.End, $here + 800)).Text } catch { try { $t = $d.Content.Text.Substring(0, [Math]::Min(${EXCERPT_MAX}, $d.Content.Text.Length)) } catch {} }
-Write-Output ("NAME=" + $d.Name); Write-Output ("PATH=" + $d.FullName); Write-Output ("TEXT=" + $t)`,
+Write-Output ("NAME=" + $n); Write-Output ("PATH=" + $p); Write-Output ("SAVED=" + $s); Write-Output ("TEXT=" + $t)`,
     excel: `
 $a = [Runtime.InteropServices.Marshal]::GetActiveObject('Excel.Application')
 $w = $a.ActiveWorkbook
 if ($w -eq $null) { exit 0 }
-$t = $a.ActiveSheet.Name
+$n = ''; $p = ''; $s = ''; $t = ''
+try { $n = $w.Name } catch {}
+try { $p = $w.FullName } catch {}
+try { $s = if ($w.Saved) { 'true' } else { 'false' } } catch {}
+try { $t = $a.ActiveSheet.Name } catch {}
 try {
   $r = $a.ActiveWindow.VisibleRange
   $rows = [Math]::Min($r.Rows.Count, ${SHEET_ROWS}); $cols = [Math]::Min($r.Columns.Count, ${SHEET_COLUMNS})
@@ -209,30 +259,36 @@ try {
   for ($i = 1; $i -le $rows; $i++) { $cells = @(); for ($j = 1; $j -le $cols; $j++) { if ($v -is [array]) { $cells += [string]$v[$i, $j] } else { $cells += [string]$v } }; $lines += ($cells -join "\`t") }
   $t = $t + "\`n" + $r.Address($false, $false) + "\`n" + ($lines -join "\`n")
 } catch {}
-Write-Output ("NAME=" + $w.Name); Write-Output ("PATH=" + $w.FullName); Write-Output ("TEXT=" + $t)`,
+Write-Output ("NAME=" + $n); Write-Output ("PATH=" + $p); Write-Output ("SAVED=" + $s); Write-Output ("TEXT=" + $t)`,
     powerpoint: `
 $a = [Runtime.InteropServices.Marshal]::GetActiveObject('PowerPoint.Application')
 $p = $a.ActivePresentation
 if ($p -eq $null) { exit 0 }
-$t = ''
+$n = ''; $fp = ''; $s = ''; $t = ''
+try { $n = $p.Name } catch {}
+try { $fp = $p.FullName } catch {}
+try { $s = if ($p.Saved) { 'true' } else { 'false' } } catch {}
 try {
   $sl = $a.ActiveWindow.View.Slide
   $parts = @("$($sl.SlideIndex)/$($p.Slides.Count)")
   foreach ($sh in $sl.Shapes) { try { if ($sh.HasTextFrame -and $sh.TextFrame.HasText) { $parts += $sh.TextFrame.TextRange.Text } } catch {} }
   $t = $parts -join "\`n"
 } catch {}
-Write-Output ("NAME=" + $p.Name); Write-Output ("PATH=" + $p.FullName); Write-Output ("TEXT=" + $t)`,
+Write-Output ("NAME=" + $n); Write-Output ("PATH=" + $fp); Write-Output ("SAVED=" + $s); Write-Output ("TEXT=" + $t)`,
     outlook: `
 $a = [Runtime.InteropServices.Marshal]::GetActiveObject('Outlook.Application')
-$i = $null
-$insp = $a.ActiveInspector()
-if ($insp -ne $null) { $i = $insp.CurrentItem } else { $sel = $a.ActiveExplorer().Selection; if ($sel.Count -gt 0) { $i = $sel.Item(1) } }
-if ($i -eq $null) { exit 0 }
+$i = $null; $m = 'read'; $insp = $null
+try { $insp = $a.ActiveInspector() } catch {}
+if ($insp -ne $null) { try { $i = $insp.CurrentItem; if ($i -ne $null -and $i.Sent -eq $false) { $m = 'compose' } } catch {} }
+else { try { $sel = $a.ActiveExplorer().Selection; if ($sel.Count -gt 0) { $i = $sel.Item(1) } } catch {} }
+if ($i -eq $null) { Write-Output "NAME="; Write-Output "PATH="; Write-Output ("MODE=" + $m); Write-Output "TEXT="; exit 0 }
 $b = ''
 try { $b = $i.Body.Substring(0, [Math]::Min(${EXCERPT_MAX}, $i.Body.Length)) } catch {}
 $f = ''
 try { $f = $i.SenderName } catch {}
-Write-Output ("NAME=" + $i.Subject); Write-Output ("PATH="); Write-Output ("TEXT=" + $f + " · " + $i.Subject + " · " + $b)`,
+$subj = ''
+try { $subj = [string]$i.Subject } catch {}
+Write-Output ("NAME=" + $subj); Write-Output ("PATH="); Write-Output ("MODE=" + $m); Write-Output ("TEXT=" + $f + " · " + $subj + " · " + $b)`,
 };
 
 const columnName = (n: number): string => { let s = ""; for (let x = n; x > 0; x = Math.floor((x - 1) / 26)) s = String.fromCharCode(65 + ((x - 1) % 26)) + s; return s; };
@@ -263,19 +319,39 @@ export function officeExcerpt(app: OfficeApp | null, raw: string): string {
     return text;
 }
 
-/** The NAME/PATH/TEXT protocol the scripts print, as a DocumentInfo (or null for nothing open). */
-export function parseProbeOutput(output: string, app: OfficeApp | null = null): DocumentInfo | null {
+/** Parse NAME/PATH/SAVED/MODE/TEXT lines from a probe script into a DocumentInfo plus save/mail metadata. */
+export function parseOfficeProbe(output: string, app: OfficeApp | null = null): OfficeProbeResult {
     const text = output.replace(/\r\n?/g, "\n");
     const nameAt = text.indexOf("NAME=");
     const pathAt = text.indexOf("\nPATH=");
     const textAt = text.indexOf("\nTEXT=");
-    if (nameAt < 0 || pathAt < 0 || textAt < 0 || pathAt < nameAt || textAt < pathAt) return null;
+    if (nameAt < 0 || pathAt < 0 || textAt < 0 || pathAt < nameAt || textAt < pathAt) return { document: null };
     const name = text.slice(nameAt + 5, pathAt);
-    const path = text.slice(pathAt + 6, textAt);
+    const meta = text.slice(pathAt + 6, textAt);
+    const lines = meta.split("\n");
+    const path = lines[0] ?? "";
+    let saved: boolean | undefined;
+    let mailMode: "compose" | "read" | undefined;
+    for (const line of lines.slice(1)) {
+        if (line.startsWith("SAVED=")) {
+            const v = line.slice(6).trim().toLowerCase();
+            if (v === "true") saved = true;
+            else if (v === "false") saved = false;
+        } else if (line.startsWith("MODE=")) {
+            const v = line.slice(5).trim().toLowerCase();
+            if (v === "compose" || v === "read") mailMode = v;
+        }
+    }
     const excerpt = officeExcerpt(app, text.slice(textAt + 6));
-    // An unsaved document's "full name" is just its name ("Presentation1"): not a path.
-    const saved = /[\/\\]/.test(path);
-    return cleanDocument({ name, path: saved ? path : null, excerpt: excerpt || null });
+    // An unsaved document's "full name" is just its name ("Presentation1"): not a path. A SharePoint/OneDrive URL is a path.
+    const hasPath = /[\/\\]/.test(path);
+    const document = cleanDocument({ name, path: hasPath ? path : null, excerpt: excerpt || null });
+    return { document, ...(saved !== undefined ? { saved } : {}), ...(mailMode ? { mailMode } : {}) };
+}
+
+/** The NAME/PATH/TEXT protocol the scripts print, as a DocumentInfo (or null for nothing open). */
+export function parseProbeOutput(output: string, app: OfficeApp | null = null): DocumentInfo | null {
+    return parseOfficeProbe(output, app).document;
 }
 
 // ---------------------------------------------------------------------------
@@ -307,8 +383,8 @@ function runWindows(app: OfficeApp): Promise<string> {
 }
 
 export class OfficeProbe {
-    private cache = new Map<OfficeApp, { at: number; document: DocumentInfo | null }>();
-    private inflight = new Map<OfficeApp, Promise<DocumentInfo | null>>();
+    private cache = new Map<OfficeApp, { at: number; result: OfficeProbeResult }>();
+    private inflight = new Map<OfficeApp, Promise<OfficeProbeResult>>();
     /** The last failure per app, for the Settings screen ("Word did not answer: …"). */
     readonly lastError = new Map<OfficeApp, string>();
 
@@ -321,32 +397,37 @@ export class OfficeProbe {
         return this.runner !== null;
     }
 
-    /** What the Office app behind `ownerID` has open, or null: not Office, nothing open, refused, or timed out. */
-    async probe(ownerID: string, now = Date.now()): Promise<DocumentInfo | null> {
+    /** Full probe result including document details, save state, and Outlook compose/read mode. */
+    async probeDetail(ownerID: string, now = Date.now()): Promise<OfficeProbeResult> {
         const app = officeApp(ownerID);
-        if (!app || !this.runner) return null;
+        if (!app || !this.runner) return { document: null };
         const cached = this.cache.get(app);
-        if (cached && now - cached.at < PROBE_CACHE_MS) return cached.document;
+        if (cached && now - cached.at < PROBE_CACHE_MS) return cached.result;
         const pending = this.inflight.get(app);
         if (pending) return pending;
         const run = this.runner(app)
             .then((out) => {
                 this.lastError.delete(app);
-                return parseProbeOutput(out, app);
+                return parseOfficeProbe(out, app);
             })
             .catch((err: Error) => {
                 const message = err.message.slice(0, 200);
                 this.lastError.set(app, message);
                 this.onError?.(app, message);
-                return null;
+                return { document: null } as OfficeProbeResult;
             })
-            .then((document) => {
-                this.cache.set(app, { at: now, document });
+            .then((result) => {
+                this.cache.set(app, { at: now, result });
                 this.inflight.delete(app);
-                return document;
+                return result;
             });
         this.inflight.set(app, run);
         return run;
+    }
+
+    /** What the Office app behind `ownerID` has open, or null: not Office, nothing open, refused, or timed out. */
+    async probe(ownerID: string, now = Date.now()): Promise<DocumentInfo | null> {
+        return (await this.probeDetail(ownerID, now)).document;
     }
 
     /** Forget cached answers, e.g. when the preference is switched on. */

@@ -131,6 +131,11 @@ export class KiwiClient {
         return this.send("GET", `desktop-time/meetings/transcript?join_url=${encodeURIComponent(joinUrl)}&start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`);
     }
 
+    /** Delegated email chains where a colleague on the firm domain emailed an external recipient with the user CC'd. */
+    delegatedChains(from: string, to: string): Promise<unknown> {
+        return this.send("GET", `desktop-time/delegated-chains?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`);
+    }
+
     feed(since: string, workspaceID: string, cursor: string | null): Promise<FeedPage> {
         return this.send("GET", `desktop-time/feed?since=${encodeURIComponent(since)}&workspace_id=${encodeURIComponent(workspaceID)}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`);
     }

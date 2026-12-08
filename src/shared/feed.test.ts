@@ -257,10 +257,10 @@ describe("placing imported time on a matter", () => {
         expect(w.projects.map((p) => p.name)).toEqual(["Acme Logistics"]); // no matter made silently
         w.activities.push(local({ matter: "Acme Logistics", matterBy: "ai", startedAt: iso(1000), endedAt: iso(1300) }));
         // The local row carries only the name; the imported row ties that name to Kiwi's id, so they are one group.
-        expect(inboxOf(w.activities).groups.map((g) => [g.matter, g.activityIDs.length, g.kiwiProjectID])).toEqual([["Bolt Holdings", 1, BOLT.id], ["Acme Logistics", 2, ACME.id]]);
+        expect(inboxOf(w.activities).groups.map((g) => [g.matter, g.activityIDs.length, g.kiwiProjectID])).toEqual([["Acme Logistics", 2, ACME.id], ["Bolt Holdings", 1, BOLT.id]]);
         // A row the model named with the imported row's name joins it, id or not.
         w.activities.push(local({ matter: "Bolt Holdings", matterBy: "ai", startedAt: iso(1400), endedAt: iso(1700) }));
-        expect(inboxOf(w.activities).groups.map((g) => [g.matter, g.activityIDs.length, g.kiwiProjectID])).toEqual([["Bolt Holdings", 2, BOLT.id], ["Acme Logistics", 2, ACME.id]]);
+        expect(inboxOf(w.activities).groups.map((g) => [g.matter, g.activityIDs.length, g.kiwiProjectID])).toEqual([["Acme Logistics", 2, ACME.id], ["Bolt Holdings", 2, BOLT.id]]);
     });
 
     it("stamps the Kiwi id when the model names a Kiwi matter, so a keep links the project", () => {
