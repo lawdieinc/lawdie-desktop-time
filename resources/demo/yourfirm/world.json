@@ -1,0 +1,53 @@
+{
+  "key": "yourfirm",
+  "firm": "Your Firm LLP",
+  "address": [
+    "1420 Alder Row, Suite 900",
+    "Portland, Oregon 97204"
+  ],
+  "zone": "America/Los_Angeles",
+  "login": "yourfirm@lawdie.ai",
+  "hero": "4127.003",
+  "documents": "/YourFirm/Clients",
+  "timekeeper": {
+    "name": "Jordan Avery",
+    "title": "Partner, Trademark Prosecution",
+    "rate": 595
+  },
+  "matters": [
+    { "key": "saltwick", "number": "4127.003", "name": "Larkspur Kitchen Goods, Inc. - SALTWICK", "client": "Larkspur Kitchen Goods, Inc." },
+    { "key": "emberoat", "number": "4127.005", "name": "Larkspur Kitchen Goods, Inc. - EMBER & OAT", "client": "Larkspur Kitchen Goods, Inc." },
+    { "key": "quilltone", "number": "6018.002", "name": "Northgate Audio Co. - QUILLTONE", "client": "Northgate Audio Co." },
+    { "key": "fernline", "number": "5230.001", "name": "Tidewater Bicycle Works LLC - FERNLINE", "client": "Tidewater Bicycle Works LLC" },
+    { "key": "trailmoth", "number": "7342.001", "name": "Vellmoor Outdoor Co. - TRAILMOTH", "client": "Vellmoor Outdoor Co." },
+    { "key": "mosslight", "number": "7755.001", "name": "Wrenfold Tea Company - MOSSLIGHT", "client": "Wrenfold Tea Company" },
+    { "key": "brindleburr", "number": "6891.004", "name": "Dunsmere Pet Provisions, Inc. - BRINDLEBURR", "client": "Dunsmere Pet Provisions, Inc." }
+  ],
+  "history": [
+    { "matter": "trailmoth", "back": 5, "hours": 0.8, "activity": "Office action review notes", "note": "Reviewed the office action and the cited registration and outlined the grounds for a response." },
+    { "matter": "mosslight", "back": 4, "hours": 1.2, "activity": "Clearance search review", "note": "Reviewed the full clearance search report and identified the references to discuss with the client." },
+    { "matter": "brindleburr", "back": 3, "hours": 0.6, "activity": "Statement of use", "note": "Prepared the statement of use and reviewed the client's proposed specimens for the Class 31 goods." },
+    { "matter": "trailmoth", "back": 2, "hours": 0.9, "activity": "Identification of goods amendment", "note": "Prepared a proposed amendment to the identification of goods to narrow the overlap with the cited registration." },
+    { "matter": "mosslight", "back": 1, "hours": 0.5, "activity": "Clearance opinion outline", "note": "Outlined the clearance opinion and the risk assessment for the two closest references." }
+  ],
+  "today": [
+    { "start": "08:15", "end": "08:27", "app": "outlook", "title": "Inbox - Jordan Avery - Outlook", "note": "Reviewed overnight e-mail and flagged items for response; choose the matter before keeping." },
+    { "start": "08:27", "end": "08:51", "app": "outlook", "title": "USPTO email received 12.7.26 (4127.003)", "note": "Review docket sheet and certificate of registration for SALTWICK; confirm registration number, registration date and Class 21 goods against the file.", "document": true, "keep": true },
+    { "start": "08:53", "end": "09:23", "app": "word", "title": "4127.003 Larkspur Kitchen Goods - SALTWICK - Registration report letter.docx", "note": "Review and revise report letter to client regarding registration of SALTWICK, including the Section 8 and 15 declaration window and the renewal deadline.", "document": true },
+    { "start": "09:25", "end": "09:37", "app": "outlook", "title": "RE: 4127.003 SALTWICK - Registration report letter and certificate", "note": "E-mail to D. Whitlock transmitting report letter and certificate of registration for SALTWICK and noting maintenance deadlines.", "document": true },
+    { "start": "09:40", "end": "10:04", "app": "outlook", "title": "USPTO email received 12.8.26 (4127.005)", "note": "Review docket sheet for registration of EMBER & OAT; confirm registration details and note that the certificate of registration was not attached to the docketing e-mail.", "document": true },
+    { "start": "10:06", "end": "10:24", "app": "outlook", "title": "RE: 4127.005 EMBER & OAT - Certificate of registration not attached", "note": "Exchange e-mail with docketing administrator regarding missing certificate of registration for EMBER & OAT and request copy from USPTO records.", "document": true },
+    { "start": "10:26", "end": "11:02", "app": "word", "title": "4127.005 Larkspur Kitchen Goods - EMBER & OAT - Registration report letter.docx", "note": "Review and revise report letter to client regarding registration of EMBER & OAT in Class 30, including maintenance deadlines and proper use of the registration symbol.", "document": true },
+    { "start": "11:04", "end": "11:18", "app": "outlook", "title": "RE: 4127.005 EMBER & OAT - Registration report letter", "note": "E-mail to D. Whitlock transmitting report letter for EMBER & OAT and advising that the certificate of registration will follow.", "document": true },
+    { "start": "11:20", "end": "11:38", "app": "outlook", "title": "USPTO email received 12.8.26 (6018.002)", "note": "Review docket sheet for registration of QUILLTONE held because no responsible attorney is assigned; confirm registration details and e-mail docketing administrator regarding attorney assignment.", "document": true },
+    { "start": "11:40", "end": "11:46", "app": "outlook", "title": "RE: 5230.001 FERNLINE - Report letter under P. Raman signature", "note": "E-mail with P. Raman confirming that report letter for FERNLINE goes out under her signature.", "document": true },
+    { "start": "13:00", "end": "13:40", "app": "outlook", "title": "RE: 7342.001 TRAILMOTH - Office action, Section 2(d) refusal", "note": "Review office action and cited registration; e-mail to client explaining likelihood of confusion refusal and recommended response.", "document": true, "keep": true },
+    { "start": "13:42", "end": "14:40", "app": "word", "title": "7342.001 Vellmoor Outdoor - TRAILMOTH - Response to Office Action.docx", "note": "Draft response to office action arguing differences in the marks, the goods and the channels of trade, with amendment to the identification of goods.", "document": true },
+    { "start": "14:42", "end": "15:00", "app": "outlook", "title": "RE: 7342.001 TRAILMOTH - Draft response to office action for review", "note": "E-mail to client transmitting draft response to office action and requesting confirmation of amended identification of goods.", "document": true },
+    { "start": "15:02", "end": "15:32", "app": "phone", "title": "7755.001 - Call with Wrenfold Tea regarding MOSSLIGHT clearance search", "note": "Telephone conference with client regarding clearance search results for MOSSLIGHT, the two closest references and filing strategy.", "keep": true },
+    { "start": "15:34", "end": "15:56", "app": "outlook", "title": "RE: 7755.001 MOSSLIGHT - Clearance search results and next steps", "note": "E-mail to client summarizing clearance search results for MOSSLIGHT and recommending intent-to-use application in Class 30.", "document": true },
+    { "start": "15:58", "end": "16:22", "app": "outlook", "title": "RE: 6891.004 BRINDLEBURR - Specimen for statement of use", "note": "Review client's question regarding acceptable specimen; e-mail advising that product label photograph is acceptable and website mockup is not.", "document": true },
+    { "start": "16:24", "end": "16:36", "app": "outlook", "title": "RE: Renewal docket for next quarter", "note": "E-mail from docketing administrator with next quarter's renewal docket; the subject names no matter, so choose the matter before keeping." },
+    { "start": "16:38", "end": "16:54", "app": "outlook", "title": "RE: 4127.005 EMBER & OAT - Certificate of registration received", "note": "Review certificate of registration for EMBER & OAT obtained from USPTO records and forward to D. Whitlock to accompany report letter.", "document": true }
+  ]
+}
