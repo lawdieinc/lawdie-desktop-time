@@ -1,0 +1,26 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ReadClioSignIn",
+      "Effect": "Allow",
+      "Action": "secretsmanager:GetSecretValue",
+      "Resource": [
+        "arn:aws:secretsmanager:us-east-1:719972188320:secret:lawdie-demos/clio-env-??????",
+        "arn:aws:secretsmanager:us-east-1:719972188320:secret:lawdie-demos/clio-tokens-??????"
+      ]
+    },
+    {
+      "Sid": "WriteRefreshedTokens",
+      "Effect": "Allow",
+      "Action": "secretsmanager:PutSecretValue",
+      "Resource": "arn:aws:secretsmanager:us-east-1:719972188320:secret:lawdie-demos/clio-tokens-??????"
+    },
+    {
+      "Sid": "OwnLog",
+      "Effect": "Allow",
+      "Action": ["logs:CreateLogStream", "logs:PutLogEvents"],
+      "Resource": "arn:aws:logs:us-east-1:719972188320:log-group:/aws/lambda/lawdie-demo-clio-time:*"
+    }
+  ]
+}
