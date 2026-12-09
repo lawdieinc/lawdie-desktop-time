@@ -490,6 +490,31 @@ Matters screen ("Kiwi matter links"). A workspace belongs to one Kiwi account
 mail inside Kiwi, not an add-in in desktop Outlook, so it never doubles this app's Outlook
 time.
 
+## Write to Clio
+
+Kept entries go into Clio as time entries on a press, and Undo takes that press back (2026-12-09, for the Crandon Law
+demo; built as a general feature). Clio stays the firm's system: this writes into it. `src/shared/clio.ts` is pure and
+tested (`clio.test.ts`): `clioCheck()` says why an entry is not ready (already in Clio, admin, waiting to be confirmed,
+not billable, no matter or no matter number, no narrative, no hours), `clioWriteRequest()` is all or nothing,
+`readWriteAnswer()` counts an entry as written only with Clio's id and the values Clio holds, `recordClioWrite()` marks
+the entry (`TimeEntry.clio`) and remembers the run (`Workspace.clio`: each line as proposed and as stored),
+`clioUndoIDs()` is exactly the records the last write made that are still there, and `recordClioUndo()` puts an entry
+back as it was only when Clio confirms its record is gone. Schema stays 3 (both optional); never synced, never in the CSV.
+`src/main/clio.ts` is the network half (`clio.test.ts` beside it, against a stand-in): one press at a time,
+`AppState.clio` says whether this computer is set up and what is in progress. The app holds no Clio sign-in: it posts to
+the writer, `infra/clio-time-lambda/` (Lambda `lawdie-demo-clio-time` behind a Function URL; `deploy.sh`), with a shared
+key in `x-lawdie-key`. The writer's address and key come only from the environment (`LAWDIE_CLIO_TIME_URL`,
+`LAWDIE_CLIO_TIME_KEY`; `deploy.sh --env` writes them to the git-ignored `.env`, which `npm run demo:crandon` reads);
+without them the buttons are not shown. The writer finds each matter by its number, marks every note's last line
+`<marker>:time:<entry id>` (Clio drops a `reference` on a time entry), reads back what Clio holds, and deletes only
+marked entries. It shares the demos' Clio tokens (`lawdie-demos/clio-tokens`): refresh only when expired, write back.
+In the window (`Clio.tsx`): Write to Clio and Undo beside Export CSV on the Time page (for the entries shown), an
+"In Clio" tag on the entry, and a panel with each entry as proposed beside what Clio holds, or that it was removed.
+Not built: a Settings screen to connect a firm's own Clio (the writer signs in to one account), what happens to the
+Clio record when an entry in Clio is edited or deleted here (Undo still removes the record), a What's new entry.
+A firm demo's world file can now also carry `marker`, `entries` (several sittings kept as one entry), a sitting's
+`matter`, `folder` and `url`, and the apps excel, teams, zoom and browser (`src/shared/firmDemo.ts`).
+
 ## History
 
 2026-09-25: Swift/SwiftUI app built, branded, verified on macOS (see `legacy/swift/`).
