@@ -576,3 +576,16 @@ button.copy.copied .ico { color: var(--accent); }
 
 .firm-identity { display: flex; justify-content: flex-start; padding: 2px 0 4px; }
 .firm-identity img { width: 162px; height: auto; object-fit: contain; }
+
+/* Write to Clio (Clio.tsx): the last press, each entry as proposed beside what Clio holds. */
+.clio-tag { background: rgba(94, 139, 90, 0.14); color: var(--ok); align-self: center; margin-left: 0; }
+.clio-lines { display: flex; flex-direction: column; }
+.clio-line { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; padding: 12px 0; border-top: 1px solid var(--line); }
+.clio-line:first-child { border-top: 0; padding-top: 0; }
+.clio-side { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.clio-side p { user-select: text; }
+.clio-facts { display: flex; flex-wrap: wrap; gap: 3px 12px; color: var(--muted); }
+.clio-status.ok { color: var(--ok); font-weight: 600; }
+.clio-status.failed { color: var(--danger); font-weight: 600; }
+.clio-status.removed { color: var(--accent); font-weight: 600; }
+.clio-line.removed .clio-side:last-child .small, .clio-line.removed .clio-side:last-child .clio-facts { text-decoration: line-through; color: var(--muted); }

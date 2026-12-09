@@ -39,6 +39,7 @@ import { Matters, SUGGEST_ON_OPEN_MS } from "./matters";
 import { RulesFeed } from "./rulesFeed";
 import { Store } from "./store";
 import { Sync, TokenFile } from "./sync";
+import { Clio, clioConfig } from "./clio";
 import { Screenshots, SHOT_SCHEME } from "./screenshots";
 import { Updater } from "./updater";
 import { acquireLock, backupDaily, removeStaleTemps, WorkspaceFile } from "./workspace";
@@ -199,9 +200,12 @@ app.whenReady().then(() => {
     backupDaily(workspacePath);
     setInterval(() => backupDaily(workspacePath), 60 * 60_000);
     const store = new Store(new WorkspaceFile(workspacePath), app.getVersion());
+    // What Write to Clio tags its entries with: a firm demo's own mark, so its records can be told apart and removed.
+    let clioMarker: string | undefined;
     if (firmDemo) {
         const demoDir = join(__dirname, "../../resources/demo", firmDemo);
         const world = loadFirmWorld(demoDir);
+        clioMarker = world.marker;
         const logo = join(userData, "billing-logo.png");
         copyFileSync(join(demoDir, "logo.png"), logo);
         const invoices = join(userData, "Invoices");
@@ -244,6 +248,8 @@ app.whenReady().then(() => {
     const meetings = offline?.meetings ?? new Meetings(store, tokens);
     const delegations = offline?.delegations ?? new Delegations(store, tokens);
     const updater = new Updater(store);
+    // Write to Clio: only where the writer's address and key are set (src/main/clio.ts), and only on a press.
+    const clio = new Clio(store, clioConfig(process.env), Date.now, clioMarker);
     // `--rules-feed <url|file>`: client billing rules from the billing system; `--demo <seed.json>`: a demo workspace the feed's console drives.
     let rulesFeed: RulesFeed | null = null;
     try {
@@ -356,6 +362,8 @@ app.whenReady().then(() => {
     ipcMain.handle("showDataFolder", () => shell.showItemInFolder(workspacePath));
     ipcMain.handle("openExternal", (_e, url: string) => { if (/^https?:\/\//.test(url)) void shell.openExternal(url); });
     // Copy: an entry's narrative or a matter's number, to paste into the firm's time system. Text only, capped.
+    ipcMain.handle("clioWrite", (_e, ids: unknown) => clio.write(Array.isArray(ids) ? ids.map(String) : []));
+    ipcMain.handle("clioUndo", () => clio.undo());
     ipcMain.handle("copyText", (_e, text: unknown) => { if (typeof text === "string" && text.length <= 20_000) clipboard.writeText(text); });
     // A narrative's source: an Outlook web link opens in the browser, a document from disk. Looked up here by id, so the window names no paths.
     const localPath = (p: string): string => p.replace(/^~(?=\/)/, homedir());

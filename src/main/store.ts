@@ -21,6 +21,7 @@ export class Store {
     matters: AppState["matters"] = { running: false, error: null };
     updateReady: string | null = null;
     missing: AppState["missing"] = { screenRecording: false, accessibility: false };
+    clio: AppState["clio"] = { configured: false, busy: null };
     private listeners = new Set<(state: AppState) => void>();
 
     constructor(readonly file: WorkspaceFile, readonly appVersion: string, readonly platform: NodeJS.Platform = process.platform) {
@@ -37,7 +38,7 @@ export class Store {
     }
 
     snapshot(): AppState {
-        return { workspace: this.workspace, feed: this.feedStatus, meetings: this.meetingsStatus, delegations: this.delegationsStatus, syncing: this.syncing, loadFailed: this.loadFailed, error: this.error, notice: this.notice, matters: this.matters, updateReady: this.updateReady, missing: this.missing, platform: this.platform, appVersion: this.appVersion, workspacePath: this.file.path };
+        return { workspace: this.workspace, feed: this.feedStatus, meetings: this.meetingsStatus, delegations: this.delegationsStatus, syncing: this.syncing, loadFailed: this.loadFailed, error: this.error, notice: this.notice, matters: this.matters, updateReady: this.updateReady, missing: this.missing, clio: this.clio, platform: this.platform, appVersion: this.appVersion, workspacePath: this.file.path };
     }
 
     subscribe(listener: (state: AppState) => void): () => void {
@@ -103,6 +104,11 @@ export class Store {
     setMissing(missing: AppState["missing"]): void {
         if (missing.screenRecording === this.missing.screenRecording && missing.accessibility === this.missing.accessibility) return;
         this.missing = missing;
+        this.publish();
+    }
+
+    setClio(clio: AppState["clio"]): void {
+        this.clio = clio;
         this.publish();
     }
 

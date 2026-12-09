@@ -4,19 +4,35 @@
    the services that would reach a server. Pure, like the model. */
 import { billedHours } from "./billingMode";
 import { addRulebook, saveClientRule, type ClientRuleInput } from "./clientRulebooks";
+import { ensureFeed } from "./feed";
 import { emptyWorkspace, keepStretch, seconds, validate, type Activity, type Workspace } from "./model";
 
 /** The applications a seeded sitting can be in, by the short name world.json uses. */
 export const FIRM_DEMO_APPS = {
     outlook: { app: "Microsoft Outlook", owner: "com.microsoft.Outlook" },
     word: { app: "Microsoft Word", owner: "com.microsoft.Word" },
+    excel: { app: "Microsoft Excel", owner: "com.microsoft.Excel" },
     acrobat: { app: "Adobe Acrobat", owner: "com.adobe.Acrobat.Pro" },
     phone: { app: "RingCentral", owner: "com.ringcentral.glip" },
+    teams: { app: "Microsoft Teams", owner: "com.microsoft.teams2" },
+    zoom: { app: "Zoom", owner: "us.zoom.xos" },
+    /** A web page. Browsers are never captured: this is browser time as it comes in from the Lawdie extension. */
+    browser: { app: "Google Chrome", owner: "import:browser" },
 } as const;
 
 /** One stretch of the seeded day in firm wall time. `keep` makes it an entry already; `document` gives it a document
  *  (an e-mail has no path; a file sits under the world's `documents` folder, by matter number). */
-export type FirmSitting = { start: string; end: string; app: keyof typeof FIRM_DEMO_APPS; title: string; note: string; keep?: boolean; document?: boolean };
+export type FirmSitting = {
+    start: string; end: string; app: keyof typeof FIRM_DEMO_APPS; title: string; note: string; keep?: boolean; document?: boolean;
+    /** The matter, by its key, when the title does not carry its number (a file named the firm's own way, a call). */
+    matter?: string;
+    /** The key of one of the world's `entries`: kept as part of that entry, with the other sittings that name it. */
+    entry?: string;
+    /** A file's folder inside its matter's folder ("03 Redlines"). */
+    folder?: string;
+    /** A web page's address (app "browser"). */
+    url?: string;
+};
 export type FirmWorld = {
     key: string;
     firm: string;
@@ -29,7 +45,8 @@ export type FirmWorld = {
     /** Where the firm keeps client files, as a path shown on documents. */
     documents: string;
     timekeeper: { name: string; title: string; rate?: number };
-    matters: { key: string; number: string; name: string; client: string; archived?: boolean }[];
+    /** `folder` is the matter's folder under `documents`, when the firm does not file by matter number alone. */
+    matters: { key: string; number: string; name: string; client: string; archived?: boolean; folder?: string }[];
     /** Kept entries on the working days before the seeded day: `back` working days ago, one document each. */
     history: { matter: string; back: number; hours: number; activity: string; note: string }[];
     /** The seeded day, captured without an entry typed. Notes name no dates, since the day follows the launch day. */
@@ -39,6 +56,11 @@ export type FirmWorld = {
     rulebooks?: { client: string; title?: string; effective?: string; rules: ClientRuleInput[] }[];
     /** What every invoice prints: payment terms ("Net 30") and where to pay, as lines. */
     invoice?: { terms?: string; remit?: string[] };
+    /** The tag on every record this demo writes to a live system (Write to Clio), so it can be found and removed. */
+    marker?: string;
+    /** Kept entries of the seeded day made from several sittings: a sitting names one by `entry`, and the sittings
+     *  that share it are kept together under its narrative, each one a source of the entry. */
+    entries?: { key: string; narrative: string }[];
 };
 
 const KEY = /^[a-z0-9][a-z0-9-]*$/;
@@ -62,6 +84,12 @@ export function parseFirmWorld(text: string): FirmWorld {
     if (!w.matters.some((m) => m.number === w.hero)) fail("the hero matter is not among the matters");
     for (const h of w.history) if (!w.matters.some((m) => m.key === h.matter)) fail(`history names an unknown matter ${h.matter}`);
     for (const s of w.today) if (!FIRM_DEMO_APPS[s.app]) fail(`unknown app ${String(s.app)}`);
+    for (const s of w.today) if (s.matter && !w.matters.some((m) => m.key === s.matter)) fail(`a sitting names an unknown matter ${s.matter}`);
+    for (const s of w.today) if (s.app === "browser" && !/^https:\/\//.test(s.url ?? "")) fail(`a web page has no address: ${s.title}`);
+    if (w.entries !== undefined && (!Array.isArray(w.entries) || w.entries.some((e) => !e || typeof e.key !== "string" || !e.key || typeof e.narrative !== "string" || !e.narrative.trim()) || new Set(w.entries.map((e) => e.key)).size !== w.entries.length)) fail("an entry has no key or narrative, or two share a key");
+    for (const s of w.today) if (s.entry && !w.entries?.some((e) => e.key === s.entry)) fail(`a sitting names an unknown entry ${s.entry}`);
+    for (const e of w.entries ?? []) if (!w.today.some((s) => s.entry === e.key)) fail(`the entry ${e.key} has no sitting`);
+    if (w.marker !== undefined && (typeof w.marker !== "string" || !/^[a-z0-9][a-z0-9-]{2,39}$/.test(w.marker))) fail("the marker is not usable");
     for (const b of w.rulebooks ?? []) if (!b || !Array.isArray(b.rules) || !w.matters.some((m) => m.client === b.client)) fail(`a rulebook is for ${String(b?.client)}, which is no matter's client`);
     return w;
 }
@@ -97,6 +125,11 @@ export function firmMatch(w: Workspace, title: string) {
     return hits.length === 1 ? hits[0] : undefined;
 }
 
+/** A seeded sitting's matter: the one it names by key, else the one whose number its title carries. */
+export function firmSittingMatter(world: FirmWorld, w: Workspace, s: FirmSitting) {
+    return s.matter ? w.projects.find((p) => p.id === `${world.key}-${s.matter}`) : firmMatch(w, s.title);
+}
+
 /** `folder` is where the demo's invoices and time sheets are saved; without one the app asks, as it does for a person. */
 export function firmWorkspace(world: FirmWorld, day: string, logo: string, folder: string | null = null): Workspace {
     const w = emptyWorkspace();
@@ -113,20 +146,33 @@ export function firmWorkspace(world: FirmWorld, day: string, logo: string, folde
     Object.assign(w.preferences, { captureEnabled: true, captureTitles: true, captureDocuments: true, suggestMatters: false, importKiwiTime: false, importMeetings: false, followDelegations: false, crashReports: false, onboardedAt: new Date(reviewed).toISOString() });
     w.projects = world.matters.map((m) => ({ id: `${world.key}-${m.key}`, name: m.name, matterNumber: m.number, client: m.client, color: "gold", hourlyRate: rate, archived: m.archived === true }));
     let n = 0;
+    // Sittings kept together as one of the world's entries, by its key.
+    const grouped = new Map<string, Activity[]>();
     const add = (on: string, s: FirmSitting): void => {
-        const p = firmMatch(w, s.title);
+        const p = firmSittingMatter(world, w, s);
         const { app, owner } = FIRM_DEMO_APPS[s.app];
         const file = s.document && s.app !== "outlook";
         if (file && !p) throw new Error(`A document on no matter: ${s.title}`);
+        const folder = file ? [world.documents, world.matters.find((m) => `${world.key}-${m.key}` === p!.id)?.folder ?? p!.matterNumber, s.folder].filter(Boolean).join("/") : "";
         const a: Activity = {
             id: `${world.key}-${on}-${++n}`, app, ownerID: owner, title: s.title,
             startedAt: new Date(firmTime(world, on, s.start)).toISOString(), endedAt: new Date(firmTime(world, on, s.end)).toISOString(),
             endedBy: "switched", disposition: "pending", description: s.note,
             ...(p ? { matter: p.name, matterBy: "ai", projectID: p.id } : {}),
-            ...(s.document ? { document: { name: s.title, path: file ? `${world.documents}/${p!.matterNumber}/${s.title}` : null, excerpt: s.note } } : {}),
+            ...(s.document ? { document: { name: s.title, path: file ? `${folder}/${s.title}` : null, excerpt: s.note } } : {}),
         };
+        if (s.app === "browser") {
+            // As the import makes it (importFeed in feed.ts): a receipt for the source, and the page's address.
+            const feed = ensureFeed(w, `${world.key}-demo`);
+            feed.workspaceID = `${world.key}-demo-workspace`;
+            Object.assign(a, { origin: "browser", sourceKind: "browser", originRef: a.id, originAccount: feed.account, url: s.url, endedBy: "imported", summary: { text: s.note, source: "sample" } });
+            feed.receipts[`browser:${a.id}`] = { activityID: a.id, endedAt: a.endedAt, disposition: "pending" };
+        }
         w.activities.push(a);
-        if (s.keep) {
+        if (s.entry) {
+            if (!p) throw new Error(`A kept sitting on no matter: ${s.title}`);
+            grouped.set(s.entry, [...(grouped.get(s.entry) ?? []), a]);
+        } else if (s.keep) {
             if (!p) throw new Error(`A kept sitting on no matter: ${s.title}`);
             const e = keepStretch(w, [a.id], { description: s.note, matter: p.name, projectID: p.id, billable: true, hours: billedHours(seconds(a), 0.1) }, reviewed);
             e.id = `${world.key}-entry-${on}-${n}`;
@@ -139,6 +185,13 @@ export function firmWorkspace(world: FirmWorld, day: string, logo: string, folde
         add(firmWorkingDay(day, h.back), { start: "09:00", end, app: "word", title: `${matter.number} ${matter.name} - ${h.activity}.docx`, note: h.note, document: true, keep: true });
     }
     for (const s of world.today) add(day, s);
+    for (const { key, narrative } of world.entries ?? []) {
+        const sittings = grouped.get(key)!;
+        const p = w.projects.find((x) => x.id === sittings[0].projectID)!;
+        if (sittings.some((a) => a.projectID !== p.id)) throw new Error(`The entry ${key} is on more than one matter.`);
+        const e = keepStretch(w, sittings.map((a) => a.id), { description: narrative, matter: p.name, projectID: p.id, billable: true, hours: billedHours(sittings.reduce((sum, a) => sum + seconds(a), 0), 0.1) }, reviewed);
+        e.id = `${world.key}-entry-${day}-${key}`;
+    }
     w.sync = { autoSync: true, targets: [{ product: "kiwi", serverURL: `https://${world.key}-demo.invalid/api`, deviceID: `${world.key}-offline-device`, deviceName: "Demo computer", accountEmail: world.login, lastSyncedAt: new Date(firmTime(world, day, "08:00")).toISOString(), lastError: null, deletedEntryIDs: [] }] };
     validate(w);
     return w;

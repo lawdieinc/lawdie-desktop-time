@@ -1,5 +1,6 @@
 import type { DelegationsState } from "./delegations";
 import { prepareImportedKeep, validateFeedState, type FeedState, type SourceRef } from "./feed";
+import { clioValid, type ClioMark, type ClioRun } from "./clio";
 import { excludedCallApp } from "./calls";
 import { isProduct, type Product } from "./kiwi";
 import { meetingEvidence, meetingsValid, type MeetingRef, type MeetingsState } from "./meetings";
@@ -124,6 +125,8 @@ export type TimeEntry = {
     /** The tasks of a block-billed entry, one per work stretch (`stretch` indexes `work`), with their own codes: what a
      *  split or a "time for each task" rule bills. Without them a rule splits the narrative at its semicolons. */
     tasks?: EntryTask[] | null;
+    /** The Clio time entry this was written to by Write to Clio (src/shared/clio.ts); absent until then, and again after Undo. Never synced. */
+    clio?: ClioMark;
 };
 
 /** What the time sheet and invoice PDFs need beyond the entries (src/shared/invoice.ts). Written by a demo seed. */
@@ -508,6 +511,8 @@ export type Workspace = {
     meetings?: MeetingsState | null;
     /** Delegated email chains awaiting review or already reviewed (src/shared/delegations.ts). Local only; never synced. */
     delegations?: DelegationsState | null;
+    /** The last Write to Clio, or the Undo of it (src/shared/clio.ts): each entry as proposed and as Clio holds it. Local only. */
+    clio?: ClioRun | null;
 };
 
 export const DEFAULT_EXCLUSIONS = [
@@ -1888,6 +1893,7 @@ export function validate(w: Workspace): Workspace {
     const ok =
         w.schemaVersion === SCHEMA_VERSION &&
         delegationsValid(w.delegations) &&
+        clioValid(w) &&
         w.entries.every(narrativeValid) &&
         (w.evidence == null || (typeof w.evidence === "object" && !Array.isArray(w.evidence) && Object.entries(w.evidence).every(([k, v]) => !!v && typeof v === "object" && v.id === k && typeof v.kind === "string"))) &&
         (w.clientRules == null || rulesValid(w.clientRules.rules)) &&

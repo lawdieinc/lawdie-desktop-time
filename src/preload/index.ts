@@ -78,6 +78,10 @@ export const api = {
     reportError: (payload: { scope: string; name?: string; message: string; stack?: string }): void => ipcRenderer.send("reportError", payload),
     /** Kept entries (by id) as a CSV file the person saves: project, date, hours, description. */
     exportCsv: (ids: string[], name: string): Promise<boolean> => ipcRenderer.invoke("exportCsv", ids, name),
+    /** Write to Clio: these kept entries (by id) become Clio time entries. Resolves to what happened, in a line. */
+    clioWrite: (ids: string[]): Promise<{ ok: boolean; message: string }> => ipcRenderer.invoke("clioWrite", ids),
+    /** Take back the last Write to Clio: exactly the Clio entries it made. */
+    clioUndo: (): Promise<{ ok: boolean; message: string }> => ipcRenderer.invoke("clioUndo"),
     /** A screenshot, full size, in the system's viewer. */
     openScreenshot: (name: string): Promise<void> => ipcRenderer.invoke("openScreenshot", name),
     showDataFolder: (): Promise<void> => ipcRenderer.invoke("showDataFolder"),

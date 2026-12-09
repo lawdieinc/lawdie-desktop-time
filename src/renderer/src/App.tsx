@@ -1,4 +1,5 @@
 import { FirmIdentity } from "./FirmIdentity";
+import { ClioButtons, ClioPanel, ClioTag } from "./Clio";
 import { isFirmDemo } from "@shared/firmDemo";
 import { createPortal } from "react-dom";
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
@@ -212,7 +213,7 @@ export function App(): ReactNode {
                     )}
                     {state.loadFailed ? (
                         <Panel><Empty title="Your workspace needs attention" detail="Time Capture could not read the workspace. The original file is preserved." /></Panel>
-                    ) : route === "today" ? <Today w={w} now={viewNow(w, now)} onRules={openRules} tutorial={tour !== null} focus={focusOn("today")} onFocused={focused} /> : route === "rules" ? <ClientRulesView w={w} bookKey={rulesView.book} focusRule={rulesView.rule} day={dayKey(viewNow(w, now))} onBack={() => setRoute("today")} /> : route === "activity" ? <ActivityView w={w} state={state} today={dayKey(viewNow(w, now))} tutorial={tutorial} focus={focusOn("activity")} onFocused={focused} /> : route === "matters" ? <MattersView w={w} now={now} onReview={() => setRoute("activity")} focus={focusOn("matters")} onFocused={focused} /> : <Settings state={state} now={now} onRules={openRules} onTour={startTour} onWelcome={() => setWelcome(true)} onWhatsNew={() => setWhatsNew(true)} />}
+                    ) : route === "today" ? <Today w={w} clio={state.clio} now={viewNow(w, now)} onRules={openRules} tutorial={tour !== null} focus={focusOn("today")} onFocused={focused} /> : route === "rules" ? <ClientRulesView w={w} bookKey={rulesView.book} focusRule={rulesView.rule} day={dayKey(viewNow(w, now))} onBack={() => setRoute("today")} /> : route === "activity" ? <ActivityView w={w} state={state} today={dayKey(viewNow(w, now))} tutorial={tutorial} focus={focusOn("activity")} onFocused={focused} /> : route === "matters" ? <MattersView w={w} now={now} onReview={() => setRoute("activity")} focus={focusOn("matters")} onFocused={focused} /> : <Settings state={state} now={now} onRules={openRules} onTour={startTour} onWelcome={() => setWelcome(true)} onWhatsNew={() => setWhatsNew(true)} />}
                 </div>
             </main>
             {toasts.length > 0 && (
@@ -268,7 +269,7 @@ function rangeBounds(key: RangeKey, now: number, from: string, to: string): { st
     return { start: f, end: Math.max(t, f + 86_400_000), label: `${new Date(f).toLocaleDateString([], { month: "short", day: "numeric" })} – ${new Date(t - 1).toLocaleDateString([], { month: "short", day: "numeric" })}` };
 }
 
-function Today({ w, now, onRules, tutorial = false, focus = null, onFocused = () => undefined }: { w: Workspace; now: number; onRules: (book: string | null, rule?: string | null) => void; tutorial?: boolean; focus?: Focus<"today"> | null; onFocused?: () => void }): ReactNode {
+function Today({ w, clio, now, onRules, tutorial = false, focus = null, onFocused = () => undefined }: { w: Workspace; clio: AppState["clio"]; now: number; onRules: (book: string | null, rule?: string | null) => void; tutorial?: boolean; focus?: Focus<"today"> | null; onFocused?: () => void }): ReactNode {
     const [range, setRange] = useState<RangeKey>("today");
     const [from, setFrom] = useState(dayKey(now - 6 * 86_400_000));
     const [to, setTo] = useState(dayKey(now));
@@ -296,6 +297,7 @@ function Today({ w, now, onRules, tutorial = false, focus = null, onFocused = ()
     const privatesOf = (k: string): PrivateStretch[] => privates.filter((x) => dayKey(Date.parse(x.startedAt)) === k);
     const [pdfProblem, setPdfProblem] = useState<string | null>(null);
     const [adding, setAdding] = useState(false);
+    const notify = useNotify();
     // Simple entries typed on this page (Add entry) for the days in range; imported rows have their own panel.
     const typedHere = (w.imported ?? []).filter((r) => r.origin === "manual" && (() => { const t = new Date(`${r.date}T12:00:00`).getTime(); return t >= start && t < end; })());
     const imported = (w.imported ?? []).filter((r) => r.origin !== "manual");
@@ -349,12 +351,14 @@ function Today({ w, now, onRules, tutorial = false, focus = null, onFocused = ()
                 </Panel>
             )}
             {imported.length > 0 && <ImportedPanel w={w} />}
+            <ClioPanel w={w} />
             <Panel tour="entries">
                 <div className="row between">
                     <strong>{range === "today" ? "Your day, in focus" : "Entries"}</strong>
                     <span className="row gap">
                         <span className="eyebrow">{label}</span>
                         <button type="button" className="quiet" disabled={entries.length === 0} title="Project, date, hours and description of each kept entry shown here" onClick={() => void window.lawdie.exportCsv(entries.map((e) => e.id), `Lawdie time ${dayKey(start || Date.parse(entries[0]?.startedAt ?? new Date(now).toISOString()))} to ${dayKey(end - 1)}.csv`)}>Export CSV</button>
+                        <ClioButtons w={w} clio={clio} entries={entries} notify={notify} />
                     </span>
                 </div>
                 {adding && <AddEntryForm w={w} day={dayKey(now)} onClose={() => setAdding(false)} />}
@@ -413,6 +417,7 @@ function EntryRow({ entry, w, lines, book = null, onRules = () => undefined }: {
             </div>
             {entry.status === "suggested" && <button type="button" className="fix" title={SUGGESTED_TIP} onClick={() => void window.lawdie.editEntry(entry.id, { confirm: true })}>Confirm</button>}
             {entry.status === "flagged" && <button type="button" className="fix" title={flaggedTip(entry)} onClick={() => setEditing(true)}>{entry.projectID ? "Fix and confirm" : "Assign and edit"}</button>}
+            <ClioTag entry={entry} />
             <HoursEdit hours={entryHours(entry)} title={`${timeBlock(entry)}.`} onSave={(h) => { if (h !== null) void window.lawdie.editEntry(entry.id, { hours: h }); }} />
             {/* Under a client's rules the narrative as billed, each line of a split entry on its own line; else the entry as kept. */}
             {/* Non-billable admin has no Copy: it is never pasted into a time system. */}
