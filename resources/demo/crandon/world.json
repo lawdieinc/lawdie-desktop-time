@@ -87,7 +87,7 @@
     },
     {
       "key": "cfo-call",
-      "narrative": "Telephone conference with M. Feld regarding Northstar's proposed changes to the liquidation preference and the effect on the Series B economics; review NVCA model form provisions regarding same."
+      "narrative": "Telephone conference with M. Feld regarding Northstar's proposed founder stock restriction condition, the removal of the liability cap and the increase in reimbursed investor counsel fees; review NVCA model form provisions regarding same."
     },
     {
       "key": "issues",
@@ -192,7 +192,7 @@
       "end": "11:00",
       "app": "browser",
       "title": "Model Legal Documents - NVCA",
-      "note": "The NVCA model certificate of incorporation, checked for the model form's liquidation preference terms.",
+      "note": "The NVCA model stock purchase agreement, checked for the model form's survival and expense provisions.",
       "matter": "helios-b",
       "entry": "cfo-call",
       "url": "https://nvca.org/model-legal-documents/"
@@ -202,7 +202,7 @@
       "end": "11:36",
       "app": "teams",
       "title": "Marcus Feld (Helios BioCompute) | Microsoft Teams",
-      "note": "Call with Marcus Feld, Chief Financial Officer of Helios BioCompute, on the liquidation preference.",
+      "note": "Call with Marcus Feld, Chief Financial Officer of Helios BioCompute, on the founder vesting condition and the liability cap.",
       "matter": "helios-b",
       "entry": "cfo-call"
     },
