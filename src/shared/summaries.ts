@@ -29,7 +29,12 @@ export const SUMMARY_MIN_SECONDS = 60;
 
 const ms = (iso: string) => Date.parse(iso);
 
-/** May a screenshot of this sitting be read by the model? Not of a browser, an excluded app or a call. */
+/**
+ * May a screenshot of this sitting be read by the model? Not of a browser, an excluded app or a call. A sitting the
+ * browser extension handed over (EXTENSION_BROWSER_OWNER_ID, "extension:browser") is allowed: its pictures are of the
+ * page only and were taken under the extension's own policy (never incognito, never a site on its deny list). A browser
+ * as this app sees it from outside (BROWSER_OWNER_IDS) and anything imported (`origin`, unvetted here) stay blocked.
+ */
 export const pictureAllowed = (w: Workspace, a: Activity): boolean =>
     !a.origin && !a.ownerID.startsWith("calendar:") && !isBrowser(a.ownerID) && !isExcluded(w.preferences, a.ownerID) && !callApp(a.ownerID);
 

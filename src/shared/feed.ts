@@ -164,6 +164,11 @@ export function importFeed(w: Workspace, page: FeedPage, now: number): number {
     for (const r of page.rows) {
         const key = keyOf(r.kind, r.id);
         if (f.receipts[key]) continue;
+        // The extension already handed this sitting over on this computer (`ingestBrowserSegment`): it is here once,
+        // as this computer's own time, and the receipt keeps a replay from adding it again.
+        // `extReceipts` says so even after that row was reviewed and pruned, or when a call took all of its time.
+        const here = r.kind === "browser" ? w.activities.find((a) => a.extSegmentID === r.id) : undefined;
+        if (here || (r.kind === "browser" && Boolean(w.extReceipts?.[r.id]))) { f.receipts[key] = { activityID: here?.id ?? "", endedAt: r.ended_at, disposition: "overlap" }; continue; }
         const id = uuid();
         f.receipts[key] = { activityID: id, endedAt: r.ended_at, disposition: "pending" };
         if (date(r.ended_at) < now - w.preferences.retentionDays * 86400_000) { f.receipts[key].disposition = "expired"; continue; }

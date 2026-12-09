@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { appChoices, excludedApps, exclusionID, fallbackName, searchApps, usedApps, withExclusions } from "./appExclusions";
-import { emptyWorkspace, isExcluded, type Activity } from "./model";
+import { EXTENSION_BROWSER_OWNER_ID, emptyWorkspace, isExcluded, type Activity } from "./model";
 
 const act = (ownerID: string, app: string, minutes: number, extra: Partial<Activity> = {}): Activity => ({
     id: globalThis.crypto.randomUUID(), app, ownerID, title: null, startedAt: "2026-11-18T10:00:00.000Z",
@@ -49,6 +49,17 @@ describe("app exclusions", () => {
         expect(excludedApps(defaults, [], "win32").map((a) => a.id)).toEqual(["1password.exe", "signal-desktop"]);
         expect(fallbackName("keepass.exe")).toBe("KeePass");
         expect(fallbackName("signal.exe")).toBe("signal");
+    });
+
+    it("lists the browser extension's pages on every platform, by name, so the exclusion can be removed", () => {
+        for (const platform of ["darwin", "win32", "linux"]) {
+            expect(excludedApps([EXTENSION_BROWSER_OWNER_ID], [], platform)).toEqual([{ id: "extension:browser", name: "Browser extension", named: true }]);
+        }
+        // Beside the platform's own ids, which are still told apart.
+        const list = ["com.apple.keychainaccess", "1password.exe", EXTENSION_BROWSER_OWNER_ID];
+        expect(excludedApps(list, [], "darwin").map((a) => a.id)).toEqual(["com.apple.keychainaccess", "extension:browser"]);
+        expect(excludedApps(list, [], "win32").map((a) => a.id)).toEqual(["1password.exe", "extension:browser"]);
+        expect(fallbackName(EXTENSION_BROWSER_OWNER_ID)).toBe("Browser extension");
     });
 
     it("searches every word, names that start with the query first", () => {

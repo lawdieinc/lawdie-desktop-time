@@ -1,7 +1,14 @@
 import type { Workspace } from "./model";
 
+/**
+ * The browser extension's bridge (Chrome Native Messaging, src/main/nativeHost.ts and extensionInbox.ts): whether the
+ * host is registered and with which browsers, when the extension last handed something over, and the last failure.
+ */
+export type ExtensionBridgeStatus = { registered: boolean; browsers: string[]; lastReceivedAt: string | null; error: string | null };
+
 /** What the window sees. Built by the main process's Store, sent whole on every change. */
 export type AppState = {
+    extensionBridge: ExtensionBridgeStatus;
     workspace: Workspace;
     syncing: boolean;
     feed: { running: boolean; error: string | null };

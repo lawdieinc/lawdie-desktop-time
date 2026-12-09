@@ -38,6 +38,8 @@ import { RulesFeed } from "./rulesFeed";
 import { Store } from "./store";
 import { Sync, TokenFile } from "./sync";
 import { Screenshots, SHOT_SCHEME } from "./screenshots";
+import { ExtensionInbox } from "./extensionInbox";
+import { registerNativeHost } from "./nativeHost";
 import { Updater } from "./updater";
 import { acquireLock, backupDaily, removeStaleTemps, WorkspaceFile } from "./workspace";
 
@@ -207,6 +209,18 @@ app.whenReady().then(() => {
     const collectShots = (): void => { if (!store.loadFailed) shots.collect(referencedScreenshots(store.workspace)); };
     setTimeout(collectShots, 60_000);
     setInterval(collectShots, 60 * 60_000);
+    // The browser extension's bridge: the browsers are told where the Native Messaging host is (never by a harness,
+    // demo or scratch-userData run, which registerNativeHost refuses itself), and what the host leaves in the inbox
+    // under userData is read in. Registering touches a few small files (and reg.exe on Windows), so it waits a moment.
+    // A run on a workspace elsewhere (--workspace) with the person's own userData leaves their inbox alone: what is
+    // read is deleted, and it must only ever go into their own workspace.
+    const extensionInbox = new ExtensionInbox(store, shots);
+    if (!argValue("--workspace") || process.env.LAWDIE_USER_DATA) extensionInbox.start();
+    setTimeout(() => {
+        const result = registerNativeHost();
+        if (result.error) console.warn("[native-host]", result.error);
+        store.setExtensionBridge(result);
+    }, 2_000);
     // Office probe failures go to a log beside the workspace: the one place to look when
     // "Read Office document details" is on and nothing arrives (a denied permission, a
     // modal dialog in Office, a timeout).
@@ -693,7 +707,7 @@ app.whenReady().then(() => {
 
     app.on("second-instance", () => showWindow(store));
     app.on("activate", () => showWindow(store));
-    app.on("before-quit", () => { quitting = true; sync.stop(); feed.stop(); meetings.stop(); delegations.stop(); matters.stop(); rulesFeed?.stop(); updater.stop(); capture.shutdown(); releaseLock?.(); void flushErrorReports(); });
+    app.on("before-quit", () => { quitting = true; sync.stop(); feed.stop(); meetings.stop(); delegations.stop(); matters.stop(); rulesFeed?.stop(); updater.stop(); extensionInbox.stop(); capture.shutdown(); releaseLock?.(); void flushErrorReports(); });
     // A signal (a kill, the harness's timeout) quits like a person would, so the cleanup above runs; it also keeps the
     // Honeybadger SDK's own signal listener from exiting the process on its own, which it does only when no one else listens.
     for (const signal of ["SIGTERM", "SIGINT"] as const) process.on(signal, () => app.quit());

@@ -4,7 +4,7 @@
  * used from the workspace. The setting itself is unchanged: `excludedOwnerIDs`, a bundle id on macOS and an
  * executable's file name on Windows and Linux, matched as before by `isExcluded()`.
  */
-import { isBrowser, isLockScreen, MANUAL_OWNER_ID, type Workspace } from "./model";
+import { EXTENSION_BROWSER_OWNER_ID, isBrowser, isLockScreen, MANUAL_OWNER_ID, type Workspace } from "./model";
 
 /** One app the person can pick. `id` is what goes in `excludedOwnerIDs`; `path` is where it is, for its icon. */
 export type AppChoice = { id: string; name: string; path?: string | null; seconds?: number };
@@ -28,6 +28,7 @@ const KNOWN_NAMES: Record<string, string> = {
     "1password.exe": "1Password",
     "keepass.exe": "KeePass",
     "bitwarden.exe": "Bitwarden",
+    [EXTENSION_BROWSER_OWNER_ID]: "Browser extension",
 };
 
 /** A readable name for an id nothing else names: "keepass.exe" → "keepass", "com.example.Private-App" → "Private-App". */
@@ -71,8 +72,13 @@ export function appChoices(installed: readonly AppChoice[], used: readonly AppCh
     return [...byID.values()].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
 }
 
-/** Whether an id could name an app on this platform: a bundle id on macOS, a program name elsewhere. */
+/**
+ * Whether an id could name an app on this platform: a bundle id on macOS, a program name elsewhere. The browser
+ * extension's pages (`EXTENSION_BROWSER_OWNER_ID`) are no platform's app and are listed on every one, so the
+ * exclusion can always be removed in Settings.
+ */
 export const forPlatform = (id: string, platform: string): boolean => {
+    if (key(id) === key(EXTENSION_BROWSER_OWNER_ID)) return true;
     const bundle = exclusionID(id) === id.trim() && /^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(id) && !/\.exe$/i.test(id);
     return platform === "darwin" ? bundle : !bundle;
 };

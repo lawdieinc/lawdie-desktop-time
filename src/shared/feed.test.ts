@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { accountOf, applyJoins, clipImported, ensureFeed, importFeed, importedCovered, importedRemaining, joinMatter, joinRequest, matchingProject, parseFeedPage, refreshReceipts, subtractIntervals, undoJoin, type FeedPage, type FeedRow } from "./feed";
-import { PERSONAL, WorkspaceError, deleteEntry, dismissActivities, emptyWorkspace, keepStretch, mergeProjects, projectNamed, prune, setMatter, syncBatches, syncRequest, updateProject, validate, type Activity, type SyncTarget, type Workspace } from "./model";
+import { PERSONAL, WorkspaceError, deleteEntry, dismissActivities, emptyWorkspace, ingestBrowserSegment, keepStretch, mergeProjects, projectNamed, prune, setMatter, syncBatches, syncRequest, updateProject, validate, type Activity, type SyncTarget, type Workspace } from "./model";
 import { applyMatters, inboxOf } from "./matters";
 
 // Kiwi and browser time, brought in for review beside this computer's own (docs/kiwi-and-browser-time.md).
@@ -48,6 +48,54 @@ describe("importing a feed page", () => {
         expect(w.activities.map((a) => a.originRef)).toEqual(["chat-1"]);
         expect(importFeed(w, page([row()]), at(0) + 15 * 86_400_000)).toBe(0);
         expect(w.feed!.receipts["browser:seg-1"].disposition).toBe("dismissed");
+    });
+
+    it("does not bring in a browser sitting the extension already handed over on this computer", () => {
+        const w = connected();
+        w.preferences.captureEnabled = true;
+        const here = ingestBrowserSegment(w, { id: "seg-1", startedAt: iso(0), endedAt: iso(600), title: "Acme contract", url: "https://docs.example.com/acme?tab=1" }, [])!;
+        expect(importFeed(w, page([row(), row({ id: "seg-2", started_at: iso(1000), ended_at: iso(1300), seconds: 300 })]), NOW)).toBe(1);
+        expect(w.activities.filter((a) => a.extSegmentID === "seg-1" || a.originRef === "seg-1")).toEqual([here]);
+        expect(w.feed!.receipts["browser:seg-1"]).toEqual({ activityID: here.id, endedAt: iso(600), disposition: "overlap" });
+        expect(here).toMatchObject({ disposition: "pending", startedAt: iso(0), endedAt: iso(600) });
+        expect(here.origin).toBeUndefined();
+        // The receipt stands through later changes and replays; only the same id of the same kind is matched.
+        refreshReceipts(w);
+        expect(w.feed!.receipts["browser:seg-1"].disposition).toBe("overlap");
+        expect(importFeed(w, page([row()]), NOW)).toBe(0);
+        expect(importFeed(w, page([row({ kind: "chat", app: "Kiwi", url: undefined, started_at: iso(2000), ended_at: iso(2300), seconds: 300 })]), NOW)).toBe(1);
+        expect(w.activities).toHaveLength(3);
+        validate(w);
+    });
+
+    it("does not bring that sitting in after its row was reviewed and pruned, or when a call took all of it", () => {
+        const w = connected();
+        w.preferences.captureEnabled = true;
+        const here = ingestBrowserSegment(w, { id: "seg-1", startedAt: iso(0), endedAt: iso(600), title: "Acme contract", url: "https://docs.example.com/acme" }, [])!;
+        dismissActivities(w, [here.id], at(700));
+        const later = at(700) + 20 * 86_400_000;
+        prune(w, later);
+        expect(w.activities).toEqual([]);
+        expect(w.extReceipts).toEqual({ "seg-1": iso(600) });
+        // Kiwi's row is recent enough to import on its own; only the bridge's receipt holds it back.
+        const again = row({ started_at: new Date(later - 900_000).toISOString(), ended_at: new Date(later - 300_000).toISOString() });
+        expect(importFeed(w, page([again]), later)).toBe(0);
+        expect(w.activities).toEqual([]);
+        expect(w.feed!.receipts["browser:seg-1"]).toEqual({ activityID: "", endedAt: again.ended_at, disposition: "overlap" });
+        refreshReceipts(w);
+        expect(w.feed!.receipts["browser:seg-1"].disposition).toBe("overlap");
+        validate(w);
+
+        const called = connected();
+        called.preferences.captureEnabled = true;
+        called.activities.push(local({ id: "zoom", app: "Zoom", ownerID: "us.zoom.xos", startedAt: iso(-60), endedAt: iso(660) }));
+        expect(ingestBrowserSegment(called, { id: "seg-1", startedAt: iso(0), endedAt: iso(600), url: "https://docs.example.com/acme" }, [])).toBeNull();
+        expect(importFeed(called, page([row()]), NOW)).toBe(0);
+        expect(called.activities.map((a) => a.id)).toEqual(["zoom"]);
+        expect(called.feed!.receipts["browser:seg-1"].disposition).toBe("overlap");
+        // A receipt is for a browser sitting: another kind with the same id still comes in.
+        expect(importFeed(called, page([row({ kind: "chat", app: "Kiwi", url: undefined, started_at: iso(2000), ended_at: iso(2300), seconds: 300 })]), NOW)).toBe(1);
+        validate(called);
     });
 
     it("lets a row older than retention through as a receipt only", () => {

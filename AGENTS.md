@@ -47,7 +47,8 @@ workspace; Kiwi never receives the in-progress
 segment or a running timer; a suggestion never overwrites a person's matter; browsers are
 not captured (`BROWSER_OWNER_IDS`, checked like an exclusion; the Lawdie browser extension
 owns web time, so it is never counted twice; its segments come back through Kiwi, see
-below). Imported time is evidence like any other: this computer's own time wins an overlap,
+below, or straight from the extension on this computer over Chrome Native Messaging, see
+Screenshots → Browser extension bridge, and a segment that arrives both ways is here once). Imported time is evidence like any other: this computer's own time wins an overlap,
 one workspace owns a source until it is reviewed, and a receipt outlives the raw row so a
 replay never brings reviewed time back. Never seed sample entries in a real workspace. A non-billable admin entry (`TimeEntry.admin`, below) is on no matter, never
 billable, and never on the CSV export, a time sheet, an invoice or a sync.
@@ -103,6 +104,38 @@ browser, a private app, this app or a call behind the window in front. Never syn
 its middle, shrunk to 960 px, goes to Kiwi's model to write that sitting's summary (Sitting summaries, below);
 never of a browser, an excluded app, a call or imported time (`pictureAllowed()`). No separate switch, by the
 user's decision: turning screenshots on is the consent, and the Screenshots setting says so.
+
+Browser extension bridge (2026-12-09): the Lawdie Chrome extension hands its closed page sittings and its own page
+screenshots to this app on this computer over Chrome Native Messaging. The host (`co.lawdie.timecapture.native`:
+`native/native-host/main.swift`, `Program.cs` for Windows, `native-host.py` for Linux, built into `resources/bin` by
+`scripts/build-screen-text.mjs`; one protocol, change all three) is started by the browser, speaks only length-framed
+JSON on stdout, and only writes files into `extension-inbox/` under userData (`ping`, `shot`, `segment`, `purge`; ids
+`[A-Za-z0-9_-]{4,64}`, JPEGs of 4 MB at most). `src/main/nativeHost.ts` registers it at launch for the Chromium
+browsers found (manifest files; the registry on Windows), only for the extension ids listed (`DEFAULT_EXTENSION_IDS`,
+`LAWDIE_EXTENSION_IDS`), and never from a harness, demo or `LAWDIE_USER_DATA` run. `src/main/extensionInbox.ts`
+reads the inbox (watch + 5 s poll; not on a `--workspace` run over the real userData, nor into a demo):
+`ingestBrowserSegment()` in model.ts (tested in `extension.test.ts`) makes the sitting pending activity with `ownerID`
+`EXTENSION_BROWSER_OWNER_ID` (`extension:browser`, deliberately not a `BROWSER_OWNER_IDS` id) and `extSegmentID`, only
+while capture is on, the title only with titles on, the address without query or fragment, once (`extSegmentID`, a
+feed row or receipt of the same id; `importFeed` in turn records such a row as an "overlap" receipt instead of adding
+it). Pictures are re-encoded (1440 px, JPEG 65) into `screenshots/` under the new activity's id only with
+`captureScreenshots` on, and deleted again if the sitting is not taken; what was read leaves the inbox, and a picture
+whose sitting never came goes after a day. Since 0.18.15 (a Codex review, 2026-12-09): the extension's pages are refused whole while `extension:browser` is a
+private app (`isExcluded`, first thing in `ingestBrowserSegment`; no picture is even written); every sitting decided
+leaves a receipt of its own (`Workspace.extReceipts`, segment id → its end, validated, never pruned), so a replay after
+the row was reviewed and pruned adds nothing and `importFeed` records the same row from Kiwi as "overlap" (with no
+activity id once the row is gone); a call this computer captured (`callApp`, finished or in progress, not imported)
+keeps its time: the sitting is what `subtractIntervals` leaves (`sittings`; a remnant under a second is dropped, a
+sitting wholly under a call is receipted and not taken) and only the pictures taken in what is left are kept, the
+inbox deleting the others; and when `Store.change()` answers false the inbox files stay for the next pass (the
+re-encoded pictures are deleted, "last received" is not moved). A save that keeps failing is therefore tried every
+5 s. No `sourceRefs` are made for a bridge sitting: Kiwi's `desktop_reserve_entry_sources` refuses a source this
+workspace never claimed. On Linux the manifests go under `$XDG_CONFIG_HOME` when set (`linuxConfigRoot()`), and
+`native-host.py` finds the inbox the same way.
+`pictureAllowed()` lets these be read for a summary (the extension never
+pictures incognito or a site on its deny list); a browser seen from outside and imported time stay blocked. Status is
+`AppState.extensionBridge`, shown in Settings → Capture → "Browser extension". The host is tested by spawning the built
+binary (`src/main/nativeHost.test.ts`); `Program.cs` is written for csc 4.x (C# 5) and was not compiled on this Mac.
 
 ## On-screen text
 
@@ -820,3 +853,4 @@ leaves them out). "Most used" counted a waiting sitting's span rather than its t
 Same day: version 0.18.12 ships all of the above, with a What's new entry. Tests 400.
 Same day: 0.18.12's release build failed on two Add-to-entry tests whose sittings crossed midnight in UTC (the build servers' zone); nothing was published. The tests now stay on one day in any zone, and the release is 0.18.13 (the v0.18.12 tag stays on the failed commit). Before a release, run `TZ=UTC npm test`.
 2026-12-07: version 0.18.14 ships chronological ordering, sitting readability/screenshot fallback/scaled summaries/Office 365 & save signals, compose-only desktop mail + optional delegated email chaining, Activity date-range filtering, all-time matter billing, suppression of contextless entries, and Codex review fixes across desktop and Kiwi.
+2026-12-09: version 0.18.15 prepared (not pushed or tagged): the browser extension bridge (Screenshots → Browser extension bridge) with a Codex review's five findings fixed (private-app exclusion, receipts that outlive the row, call time subtracted, inbox files kept when a save fails, `XDG_CONFIG_HOME` on Linux), tests beside them in `extension.test.ts`, `feed.test.ts` and `nativeHost.test.ts`, and a What's new entry. The build, typecheck and tests could not be run in the session that wrote this (npm needed an approval nobody was there to give): run `npm run build && npm run typecheck && TZ=UTC npm test -- --no-file-parallelism` before the release.

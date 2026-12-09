@@ -49,6 +49,35 @@ export type Release = {
 
 export const RELEASES: readonly Release[] = [
     {
+        id: "0.18.15",
+        date: "2026-12-09",
+        title: "Browser time and page screenshots, straight from the extension",
+        intro: "The Lawdie browser extension now hands your web time to this app directly, on this computer, with a picture of the page beside it. Work in a browser tab reads like any other sitting when you review it, and it is still never counted twice.",
+        items: [
+            {
+                icon: "compass",
+                title: "Browser time arrives directly",
+                description: "Pages you work in reach To review within seconds, straight from the Lawdie extension.",
+                more: "When a page sitting ends, the Lawdie extension for Chrome, Edge, Brave and other Chromium browsers passes it to this app on this computer, so it is in To review within seconds and no longer waits for a round trip through Kiwi. It is taken only while capture is on, the address is kept without its query, and the title only when window titles are on. Settings → Capture → Browser extension shows whether the link is working.",
+                route: "activity",
+            },
+            {
+                icon: "sparkle",
+                title: "Screenshots of the tab you worked in",
+                description: "With screenshots on, a browser sitting shows the page as it was, kept on this computer.",
+                more: "With Take screenshots switched on, the extension's own pictures of the tab are kept beside the sitting, so a row of web research shows what you were reading and its summary can say so. They stay on this computer like every other screenshot. The extension never pictures an incognito window or a site on its deny list.",
+                route: "activity",
+            },
+            {
+                icon: "shield",
+                title: "Counted once, and private when you say so",
+                description: "Browser time is never doubled under a call or by Kiwi, and it can be made private.",
+                more: "A call keeps its time: a page open behind Teams or Zoom is not counted again, and pictures taken during the call are dropped. A sitting that also comes through Kiwi is here once, and one you have reviewed never returns. If the extension's pages are on your private apps list, nothing from them is taken: no time, title, address or picture.",
+                route: "settings",
+            },
+        ],
+    },
+    {
         id: "0.18.14",
         date: "2026-12-07",
         title: "Chronological review, cleaner capture, and full-matter billing",

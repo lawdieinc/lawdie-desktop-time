@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { draftRequest, matterRequest } from "./matters";
-import { capturedWhy, emptyWorkspace, PERSONAL, syncRequest, validate, type Activity, type SyncTarget, type Workspace } from "./model";
-import { applySummaries, itemSummaries, SUMMARY_BATCH, SUMMARY_IMAGES, summaryRequest, summaryShot, summaryShots } from "./summaries";
+import { capturedWhy, emptyWorkspace, EXTENSION_BROWSER_OWNER_ID, PERSONAL, syncRequest, validate, type Activity, type SyncTarget, type Workspace } from "./model";
+import { applySummaries, itemSummaries, pictureAllowed, SUMMARY_BATCH, SUMMARY_IMAGES, summaryRequest, summaryShot, summaryShots } from "./summaries";
 
 const EPOCH = 1_780_000_000_000;
 const at = (s: number) => EPOCH + s * 1000;
@@ -68,6 +68,24 @@ describe("which sittings are summarised", () => {
         w.preferences.excludedOwnerIDs = ["org.whispersystems.signal-desktop"];
         for (const a of all) expect(summaryShot(w, a)).toBeNull();
         expect(Object.keys(summaryRequest(w)?.shots ?? {})).toEqual([]);
+    });
+
+    it("may read a page screenshot the browser extension handed over, never a browser from outside or imported browser time", () => {
+        const page = activity({ app: "docs.google.com", ownerID: EXTENSION_BROWSER_OWNER_ID, extSegmentID: "seg_AbC-123", url: "https://docs.google.com/document/d/abc/edit", title: "Whitfield lease - Google Docs" });
+        const chrome = activity({ app: "Chrome", ownerID: "com.google.Chrome" });
+        const chromeWindows = activity({ app: "Chrome", ownerID: "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe" });
+        const imported = activity({ origin: "browser", originRef: "seg-9", sourceKind: "browser", app: "Chrome", ownerID: "import:browser" });
+        const all = [page, chrome, chromeWindows, imported];
+        for (const a of all) a.screenshots = [shot(a.id, 300)];
+        const w = workspace(all);
+        expect(pictureAllowed(w, page)).toBe(true);
+        expect(pictureAllowed(w, chrome)).toBe(false);
+        expect(pictureAllowed(w, chromeWindows)).toBe(false);
+        expect(pictureAllowed(w, imported)).toBe(false);
+        expect(summaryShot(w, page)).toBe(shot(page.id, 300));
+        expect(Object.keys(summaryRequest(w)?.shots ?? {})).toEqual([page.id]);
+        // Screenshots off: nothing is read, the extension's included.
+        expect(summaryShot(workspace([page], false), page)).toBeNull();
     });
 
     it("sends at most a batch, and at most SUMMARY_IMAGES screenshots in it", () => {

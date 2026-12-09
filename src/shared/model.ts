@@ -1,6 +1,6 @@
 import type { DelegationsState } from "./delegations";
 import { prepareImportedKeep, validateFeedState, type FeedState, type SourceRef } from "./feed";
-import { excludedCallApp } from "./calls";
+import { callApp, excludedCallApp } from "./calls";
 import { isProduct, type Product } from "./kiwi";
 import { meetingEvidence, meetingsValid, type MeetingRef, type MeetingsState } from "./meetings";
 import type { MatterContext, Profile, RuleSet } from "./rules";
@@ -359,6 +359,8 @@ export type Activity = {
     kiwiProjectID?: string;
     projectID?: string;
     url?: string;
+    /** The browser extension's own id for this sitting, when it came over its bridge (`ingestBrowserSegment`): what a replay, or the same sitting in Kiwi's feed, is known by. */
+    extSegmentID?: string;
     /** Imported time after overlap subtraction. Original bounds stay on the feed receipt. */
     sittings?: Interval[];
     id: string;
@@ -472,6 +474,12 @@ export type SyncState = {
 
 export type Workspace = {
     feed?: FeedState;
+    /**
+     * Every sitting the browser extension handed over on this computer that was decided (taken in, or wholly under a
+     * call): its id → its end. It outlives the activity, as a feed receipt does, so a replay after the row was
+     * reviewed and pruned never brings it back, and Kiwi's feed does not add it a second time. Never pruned.
+     */
+    extReceipts?: Record<string, string>;
     schemaVersion: number;
     projects: Project[];
     entries: TimeEntry[];
@@ -1446,8 +1454,23 @@ export function markActivityTrigger(w: Workspace, id: string, trigger: ActivityT
     return true;
 }
 
-/** One sample of the foreground. Bounds are wall-clock timestamps; no interval spans an unobserved gap. */
+/**
+ * One sample of the foreground. Bounds are wall-clock timestamps; no interval spans an unobserved gap. A captured
+ * call that this sample carried on (or closed later than it was last seen) takes its new time back from any browser
+ * sitting the extension handed over in between (`reconcileBridgeWithCall`).
+ */
 export function observe(w: Workspace, foreground: Observation, now: number, idleSeconds: number, suspended = false): void {
+    const before = w.currentActivity;
+    const call = before && !before.origin && callApp(before.ownerID) ? { id: before.id, seenAt: ms(before.endedAt) } : null;
+    observeSample(w, foreground, now, idleSeconds, suspended);
+    if (!call) return;
+    // Still in progress, or closed by this sample (the last one pushed); a call too short to keep counted nothing.
+    const last = w.activities[w.activities.length - 1];
+    const after = w.currentActivity?.id === call.id ? w.currentActivity : last?.id === call.id ? last : null;
+    if (after && ms(after.endedAt) > call.seenAt) reconcileBridgeWithCall(w, after);
+}
+
+function observeSample(w: Workspace, foreground: Observation, now: number, idleSeconds: number, suspended: boolean): void {
     // The login window in front is the lock screen (after a wake, before the password): never work.
     if (suspended || (foreground && isLockScreen(foreground.ownerID))) {
         closeActivity(w, now, "suspended");
@@ -1604,6 +1627,115 @@ export function referencedScreenshots(w: Workspace): Set<string> {
     return names;
 }
 
+// ---------------------------------------------------------------------------
+// The browser extension's bridge: page time and page screenshots handed over on this computer
+// (Chrome Native Messaging; src/main/nativeHost.ts registers the host, src/main/extensionInbox.ts reads its inbox)
+// ---------------------------------------------------------------------------
+
+/**
+ * The owner of a sitting the browser extension handed over. Deliberately not one of BROWSER_OWNER_IDS: those are
+ * browser windows as this app would see them from outside, which it never captures or pictures; this is the page
+ * the extension itself recorded, under its own rules (never incognito, never a site on its deny list).
+ */
+export const EXTENSION_BROWSER_OWNER_ID = "extension:browser";
+const EXT_SEGMENT_ID = /^[A-Za-z0-9_-]{4,64}$/;
+const EXT_SEGMENT_MAX_MS = 86400_000;
+/** What a call leaves of a sitting counts only from a second up. */
+const EXT_REMNANT_MIN_MS = 1000;
+
+export type BrowserSegmentInput = { id: string; startedAt: string; endedAt: string; seconds?: number; title?: string | null; url?: string | null; app?: string; endedBy?: string; shotError?: string | null };
+
+/** A page's address as it is kept: http(s) only, origin and path, never the query or fragment. Null for anything else. */
+function pageAddress(raw: unknown): { url: string; host: string } | null {
+    if (typeof raw !== "string" || raw.length > 8000) return null;
+    try {
+        const u = new URL(raw);
+        if (u.protocol !== "http:" && u.protocol !== "https:") return null;
+        return { url: (u.origin + u.pathname).slice(0, 1000), host: u.hostname };
+    } catch { return null; }
+}
+
+/**
+ * A closed browser sitting from the extension becomes pending activity of this computer, once: null (and nothing
+ * changed) while capture is off, while the extension's pages are a private app (`EXTENSION_BROWSER_OWNER_ID` among
+ * the exclusions: no title, address, screenshot or time is taken), for a sitting that does not check out, and for
+ * one already decided, whether it came over the bridge before (`extReceipts`, which outlives the row) or through
+ * Kiwi's feed (its receipt outlives the row too), so a replay never brings reviewed time back. A call this computer
+ * captured at the same time keeps its time: the sitting is what is left of it (`sittings`), its screenshots only
+ * those taken in what is left, and a sitting wholly under a call is recorded as decided and not taken. `shotNames`
+ * are screenshot files already in the screenshots folder under `activityID`; they and a `shotError` are kept only
+ * with "Take screenshots" on, and the title only with window titles on. The caller clips imported time afterwards
+ * (`clipImported` in feed.ts, which this file must not import) and deletes any picture the activity did not keep.
+ */
+export function ingestBrowserSegment(w: Workspace, seg: BrowserSegmentInput, shotNames: readonly string[], activityID = uuid()): Activity | null {
+    if (!w.preferences.captureEnabled || isExcluded(w.preferences, EXTENSION_BROWSER_OWNER_ID)) return null;
+    if (!seg || typeof seg.id !== "string" || !EXT_SEGMENT_ID.test(seg.id) || !validIso(seg.startedAt) || !validIso(seg.endedAt)) return null;
+    const length = ms(seg.endedAt) - ms(seg.startedAt);
+    if (!(length > 0) || length > EXT_SEGMENT_MAX_MS) return null;
+    const page = pageAddress(seg.url);
+    if (!page) return null;
+    if (w.extReceipts?.[seg.id] || w.activities.some((a) => a.extSegmentID === seg.id || (a.origin === "browser" && a.originRef === seg.id)) || w.feed?.receipts[`browser:${seg.id}`]) return null;
+    // A call counts wherever the focus is, so the page behind it is not counted again.
+    const calls = [
+        ...w.activities.filter((a) => !a.origin && !!callApp(a.ownerID)).flatMap(intervals),
+        ...(w.currentActivity && !w.currentActivity.origin && callApp(w.currentActivity.ownerID) ? intervals(w.currentActivity) : []),
+    ];
+    const shotsOn = w.preferences.captureScreenshots === true;
+    const shots = shotsOn ? [...new Set(shotNames.filter(isScreenshotName))] : [];
+    const text = (v: unknown, max: number): string => (typeof v === "string" ? v.trim().slice(0, max) : "");
+    const a: Activity = {
+        id: activityID, app: (text(seg.app, 200) || page.host || "Browser").slice(0, 200), ownerID: EXTENSION_BROWSER_OWNER_ID, extSegmentID: seg.id, url: page.url,
+        title: w.preferences.captureTitles ? text(seg.title, 500) || null : null,
+        startedAt: seg.startedAt, endedAt: seg.endedAt, endedBy: text(seg.endedBy, 40) || "switched", disposition: "pending",
+        ...(shots.length ? { screenshots: shots } : {}),
+    };
+    (w.extReceipts ??= {})[seg.id] = seg.endedAt;
+    if (!clipBridgeToCall(a, calls)) return null;
+    if (a.screenshots && a.screenshots.length > SCREENSHOTS_MAX) a.screenshots = a.screenshots.slice(0, SCREENSHOTS_MAX);
+    const shotError = shotsOn && !a.screenshots?.length && typeof seg.shotError === "string" ? seg.shotError.trim().slice(0, SHOT_ERROR_MAX) : "";
+    if (shotError) a.shotError = shotError;
+    w.activities.push(a);
+    return a;
+}
+
+/**
+ * Takes a captured call's time out of a browser sitting from the extension, in place: what is left becomes its
+ * `sittings` and bounds (a remnant under a second is dropped), and only the screenshots taken in what is left stay on
+ * it, so `collect()` deletes the others. A sitting the call does not touch is left exactly as it was. False when
+ * nothing is left: the caller does not take, or removes, the sitting (its receipt stands, so it never replays).
+ * The one place this is worked out, for `ingestBrowserSegment` and for a call that goes on (`observe`).
+ */
+export function clipBridgeToCall(a: Activity, callSpans: readonly Interval[]): boolean {
+    const had = intervals(a);
+    const remaining = subtractIntervals(had.map((i) => ({ startedAt: i.startedAt, endedAt: i.endedAt })), [...callSpans]).filter((i) => ms(i.endedAt) - ms(i.startedAt) >= EXT_REMNANT_MIN_MS);
+    if (!remaining.length) return false;
+    if (remaining.length === had.length && remaining.every((r, n) => ms(r.startedAt) === ms(had[n].startedAt) && ms(r.endedAt) === ms(had[n].endedAt))) return true;
+    a.startedAt = remaining[0].startedAt;
+    a.endedAt = remaining[remaining.length - 1].endedAt;
+    a.sittings = remaining;
+    if (a.screenshots) {
+        const kept = a.screenshots.filter((name) => { const t = screenshotTime(name); return remaining.some((i) => t >= ms(i.startedAt) && t <= ms(i.endedAt)); });
+        if (kept.length) a.screenshots = kept; else delete a.screenshots;
+    }
+    return true;
+}
+
+/**
+ * A call counts wherever the focus is, and it is sampled every few seconds: a browser sitting that arrived between
+ * two samples was clipped only to where the call had been seen so far. Once the call is seen further (or closes),
+ * the pending bridge sittings it now overlaps give that time up too; one wholly under the call is removed, its
+ * receipt left so it is never taken again. Kept and dismissed sittings are a person's decision and are not touched.
+ */
+function reconcileBridgeWithCall(w: Workspace, call: Activity): void {
+    const spans = intervals(call), from = ms(call.startedAt), to = ms(call.endedAt);
+    for (let n = w.activities.length - 1; n >= 0; n--) {
+        const a = w.activities[n];
+        if (a.ownerID !== EXTENSION_BROWSER_OWNER_ID || a.disposition !== "pending" || a.id === call.id) continue;
+        if (ms(a.endedAt) <= from || ms(a.startedAt) >= to) continue;
+        if (!clipBridgeToCall(a, spans)) w.activities.splice(n, 1);
+    }
+}
+
 /** How a sitting ended, in words. */
 const ENDED_BY: Record<string, string> = {
     switched: "switched apps", idle: "went idle", suspended: "the computer slept", gap: "lost track", paused: "paused capture",
@@ -1665,6 +1797,7 @@ export const pendingDays = (p: Preferences): number => Math.max(PENDING_MAX_DAYS
  * (kept or dismissed) goes retentionDays after it was reviewed, or after its end when nothing says when that was.
  */
 export function prune(w: Workspace, now: number): void {
+    // `extReceipts` is never pruned: it is what keeps a replayed browser sitting from coming back after its row has gone.
     const day = 86_400_000;
     const reviewedCutoff = now - w.preferences.retentionDays * day;
     const pendingCutoff = now - pendingDays(w.preferences) * day;
@@ -1888,6 +2021,7 @@ export function validate(w: Workspace): Workspace {
     const ok =
         w.schemaVersion === SCHEMA_VERSION &&
         delegationsValid(w.delegations) &&
+        (w.extReceipts == null || (typeof w.extReceipts === "object" && !Array.isArray(w.extReceipts) && Object.entries(w.extReceipts).every(([k, v]) => EXT_SEGMENT_ID.test(k) && validIso(v)))) &&
         w.entries.every(narrativeValid) &&
         (w.evidence == null || (typeof w.evidence === "object" && !Array.isArray(w.evidence) && Object.entries(w.evidence).every(([k, v]) => !!v && typeof v === "object" && v.id === k && typeof v.kind === "string"))) &&
         (w.clientRules == null || rulesValid(w.clientRules.rules)) &&
@@ -1905,7 +2039,7 @@ export function validate(w: Workspace): Workspace {
         billingValid(w.billing) && invoicesValid(w.invoices) &&
         w.entries.every((e) => (e.admin == null || typeof e.admin === "boolean") && validIso(e.startedAt) && validIso(e.endedAt) && ms(e.endedAt) > ms(e.startedAt) && Number.isFinite(e.hourlyRate) && e.hourlyRate >= 0 && (e.sittings == null || (Array.isArray(e.sittings) && sittingsValid(e))) && (e.activityIDs == null || Array.isArray(e.activityIDs)) && (e.drafted == null || DRAFT_SOURCES.has(e.drafted)) && shotsValid(e.screenshots, SCREENSHOTS_MAX * 20) && (e.hours == null || (Number.isFinite(e.hours) && e.hours >= 0 && e.hours <= 24))) &&
         (w.rulebooks == null || (Array.isArray(w.rulebooks) && w.rulebooks.every((r) => r && typeof r.clientId === "string" && Array.isArray(r.rules)))) &&
-        w.activities.every((a) => validIso(a.startedAt) && validIso(a.endedAt) && ms(a.endedAt) >= ms(a.startedAt) && DISPOSITIONS.has(a.disposition) && (a.reviewedAt == null || validIso(a.reviewedAt)) && (a.matter == null || (typeof a.matter === "string" && a.matter.length <= MATTER_MAX)) && (a.matterBy == null || a.matterBy === "ai" || a.matterBy === "person") && (a.timeEdited == null || a.timeEdited === true) && (a.billHours == null || (Number.isFinite(a.billHours) && a.billHours > 0 && a.billHours <= 24)) && draftValid(a.draft) && summaryValid(a.summary) && (a.mergeKey == null || typeof a.mergeKey === "string") && (a.separateFrom == null || (Array.isArray(a.separateFrom) && a.separateFrom.length <= 20)) && (a.description == null || (typeof a.description === "string" && a.description.length <= DRAFT_MAX)) && (a.screenText == null || (typeof a.screenText === "string" && a.screenText.length <= SCREEN_TEXT_MAX)) && shotsValid(a.screenshots, SCREENSHOTS_MAX) && (a.shotError == null || (typeof a.shotError === "string" && a.shotError.length > 0 && a.shotError.length <= SHOT_ERROR_MAX)) && (a.triggers == null || (Array.isArray(a.triggers) && a.triggers.length <= 5 && a.triggers.every((t) => ACTIVITY_TRIGGERS.has(t)))) && (a.mailReadOnly == null || a.mailReadOnly === true) && (a.endedTo == null || typeof a.endedTo === "string") && (a.idle == null || (Array.isArray(a.idle) && a.idle.every((i) => validIso(i.startedAt) && validIso(i.endedAt)))) && (a.document == null || (typeof a.document.name === "string" && a.document.name.length > 0 && (a.document.excerpt ?? "").length <= EXCERPT_MAX))) &&
+        w.activities.every((a) => validIso(a.startedAt) && validIso(a.endedAt) && ms(a.endedAt) >= ms(a.startedAt) && DISPOSITIONS.has(a.disposition) && (a.reviewedAt == null || validIso(a.reviewedAt)) && (a.matter == null || (typeof a.matter === "string" && a.matter.length <= MATTER_MAX)) && (a.matterBy == null || a.matterBy === "ai" || a.matterBy === "person") && (a.timeEdited == null || a.timeEdited === true) && (a.billHours == null || (Number.isFinite(a.billHours) && a.billHours > 0 && a.billHours <= 24)) && draftValid(a.draft) && summaryValid(a.summary) && (a.extSegmentID == null || (typeof a.extSegmentID === "string" && /^[A-Za-z0-9_-]{4,64}$/.test(a.extSegmentID))) && (a.mergeKey == null || typeof a.mergeKey === "string") && (a.separateFrom == null || (Array.isArray(a.separateFrom) && a.separateFrom.length <= 20)) && (a.description == null || (typeof a.description === "string" && a.description.length <= DRAFT_MAX)) && (a.screenText == null || (typeof a.screenText === "string" && a.screenText.length <= SCREEN_TEXT_MAX)) && shotsValid(a.screenshots, SCREENSHOTS_MAX) && (a.shotError == null || (typeof a.shotError === "string" && a.shotError.length > 0 && a.shotError.length <= SHOT_ERROR_MAX)) && (a.triggers == null || (Array.isArray(a.triggers) && a.triggers.length <= 5 && a.triggers.every((t) => ACTIVITY_TRIGGERS.has(t)))) && (a.mailReadOnly == null || a.mailReadOnly === true) && (a.endedTo == null || typeof a.endedTo === "string") && (a.idle == null || (Array.isArray(a.idle) && a.idle.every((i) => validIso(i.startedAt) && validIso(i.endedAt)))) && (a.document == null || (typeof a.document.name === "string" && a.document.name.length > 0 && (a.document.excerpt ?? "").length <= EXCERPT_MAX))) &&
         (!w.timer || (validIso(w.timer.startedAt) && validIso(w.timer.lastHeartbeat) && ms(w.timer.lastHeartbeat) >= ms(w.timer.startedAt))) &&
         (!w.sync || (Array.isArray(w.sync.targets) && w.sync.targets.length > 0 && new Set(w.sync.targets.map((t) => t.product)).size === w.sync.targets.length &&
             w.sync.targets.every((t) => isProduct(t.product) && typeof t.serverURL === "string" && t.serverURL.length > 0 && typeof t.deviceID === "string" && t.deviceID.length > 0 && Array.isArray(t.deletedEntryIDs))));

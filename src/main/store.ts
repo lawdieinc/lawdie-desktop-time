@@ -4,7 +4,7 @@ import { refreshReceipts } from "@shared/feed";
    kept. A failed write leaves the old state and reports the error. */
 
 import { WorkspaceError, emptyWorkspace, recover, validate, type Workspace } from "@shared/model";
-import type { AppState } from "@shared/state";
+import type { AppState, ExtensionBridgeStatus } from "@shared/state";
 import type { WorkspaceFile } from "./workspace";
 
 export type { AppState };
@@ -21,6 +21,8 @@ export class Store {
     matters: AppState["matters"] = { running: false, error: null };
     updateReady: string | null = null;
     missing: AppState["missing"] = { screenRecording: false, accessibility: false };
+    /** The browser extension's bridge: set at launch by nativeHost.ts, then by extensionInbox.ts as files arrive. Never saved. */
+    extensionBridge: ExtensionBridgeStatus = { registered: false, browsers: [], lastReceivedAt: null, error: null };
     private listeners = new Set<(state: AppState) => void>();
 
     constructor(readonly file: WorkspaceFile, readonly appVersion: string, readonly platform: NodeJS.Platform = process.platform) {
@@ -37,7 +39,7 @@ export class Store {
     }
 
     snapshot(): AppState {
-        return { workspace: this.workspace, feed: this.feedStatus, meetings: this.meetingsStatus, delegations: this.delegationsStatus, syncing: this.syncing, loadFailed: this.loadFailed, error: this.error, notice: this.notice, matters: this.matters, updateReady: this.updateReady, missing: this.missing, platform: this.platform, appVersion: this.appVersion, workspacePath: this.file.path };
+        return { workspace: this.workspace, extensionBridge: this.extensionBridge,feed: this.feedStatus, meetings: this.meetingsStatus, delegations: this.delegationsStatus, syncing: this.syncing, loadFailed: this.loadFailed, error: this.error, notice: this.notice, matters: this.matters, updateReady: this.updateReady, missing: this.missing, platform: this.platform, appVersion: this.appVersion, workspacePath: this.file.path };
     }
 
     subscribe(listener: (state: AppState) => void): () => void {
@@ -83,6 +85,9 @@ export class Store {
     setFeedStatus(running: boolean, error: string | null): void { this.feedStatus = { running, error }; this.publish(); }
     setMeetingsStatus(running: boolean, error: string | null): void { this.meetingsStatus = { running, error }; this.publish(); }
     setDelegationsStatus(running: boolean, error: string | null): void { this.delegationsStatus = { running, error }; this.publish(); }
+
+    setExtensionBridge(status: Pick<ExtensionBridgeStatus, "registered" | "browsers" | "error">): void { this.extensionBridge = { ...this.extensionBridge, ...status }; this.publish(); }
+    setExtensionBridgeLastReceived(iso: string): void { this.extensionBridge = { ...this.extensionBridge, lastReceivedAt: iso }; this.publish(); }
 
     setSyncing(on: boolean): void {
         this.syncing = on;
