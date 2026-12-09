@@ -2,7 +2,10 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import yourfirm from "../../resources/demo/yourfirm/world.json";
-import { FIRM_DEMO_APPS, firmDataDir, firmDay, firmDemoKey, firmMatch, firmSeedDay, firmTime, firmWorkingDay, firmWorkspace, isFirmDemo, parseFirmWorld, type FirmWorld } from "./firmDemo";
+import crandon from "../../resources/demo/crandon/world.json";
+import { FIRM_DEMO_APPS, firmDataDir, firmDay, firmDemoKey, firmMatch, firmSeedDay, firmSittingMatter, firmTime, firmWorkingDay, firmWorkspace, isFirmDemo, parseFirmWorld, type FirmWorld } from "./firmDemo";
+import { clioCheck, clioReady, clioWriteRequest } from "./clio";
+import { entryHours } from "./billingMode";
 import { emptyWorkspace, parseWorkspace, seconds, validate, type Activity, type Workspace } from "./model";
 import { approveRows } from "./keep";
 import { inboxOf } from "./matters";
@@ -37,6 +40,18 @@ describe("firm demos", () => {
         expect(bad((w) => { w.matters[1].number = w.matters[0].number; })).toThrow(/share a number/);
         expect(bad((w) => { w.history[0].matter = "nobody"; })).toThrow(/unknown matter/);
         expect(bad((w) => { (w.today[0] as { app: string }).app = "fax"; })).toThrow(/unknown app/);
+        const badDeal = (change: (w: FirmWorld) => void) => { const w = structuredClone(crandon) as FirmWorld; change(w); return () => parseFirmWorld(JSON.stringify(w)); };
+        expect(badDeal(() => {})).not.toThrow();
+        expect(badDeal((w) => { w.today[1].matter = "nobody"; })).toThrow(/unknown matter/);
+        expect(badDeal((w) => { w.today[1].entry = "nothing"; })).toThrow(/unknown entry/);
+        expect(badDeal((w) => { w.entries!.push({ key: "orphan", narrative: "No sitting." }); })).toThrow(/has no sitting/);
+        expect(badDeal((w) => { w.entries![1].key = w.entries![0].key; })).toThrow(/share a key/);
+        expect(badDeal((w) => { delete w.today.find((s) => s.app === "browser")!.url; })).toThrow(/no address/);
+        expect(badDeal((w) => { w.marker = "Not A Mark"; })).toThrow(/marker/);
+        // An entry's sittings are one matter's.
+        const split = structuredClone(crandon) as FirmWorld;
+        split.today.find((s) => s.entry === "spa")!.matter = "vektor-apa";
+        expect(() => firmWorkspace(split, DAY, LOGO)).toThrow(/more than one matter/);
         const w = structuredClone(yourfirm) as FirmWorld;
         w.today.push({ start: "17:00", end: "17:10", app: "word", title: "Untitled.docx", note: "A file on no matter.", document: true });
         expect(() => firmWorkspace(w, DAY, LOGO)).toThrow(/on no matter/);
@@ -53,7 +68,9 @@ describe("firm demos", () => {
             expect(isFirmDemo(w)).toBe(true);
             expect(w.projects.map((p) => p.matterNumber)).toEqual(world.matters.map((m) => m.number));
             expect(w.activities).toHaveLength(world.history.length + world.today.length);
-            expect(w.entries).toHaveLength(world.history.length + world.today.filter((s) => s.keep).length);
+            expect(w.entries).toHaveLength(world.history.length + world.today.filter((s) => s.keep && !s.entry).length + (world.entries?.length ?? 0));
+            // A sitting's matter is the one it names, else the one whose number its title carries.
+            const matterOf = (a: Activity) => { const s = world.today.find((x) => x.title === a.title); return s ? firmSittingMatter(world, w, s) : firmMatch(w, a.title!); };
             expect(w.profile?.name).toBe(world.timekeeper.name);
             expect(w.billing).toMatchObject({ firm: { name: world.firm, address: world.address }, logo: LOGO });
             expect(w.sync?.targets[0]).toMatchObject({ product: "kiwi", accountEmail: world.login });
@@ -62,20 +79,20 @@ describe("firm demos", () => {
             expect(JSON.stringify(w)).not.toMatch(/ldt_/);
             for (const e of w.entries) {
                 const a = w.activities.find((a) => a.id === e.activityID)!;
-                expect(firmMatch(w, a.title!)?.id).toBe(e.projectID);
+                expect(matterOf(a)?.id).toBe(e.projectID);
                 expect(e.work?.length).toBeGreaterThan(0);
                 expect(a.disposition).toBe("kept");
                 expect(e.hours).toBeGreaterThan(0);
                 expect(e.hourlyRate).toBe(world.timekeeper.rate ?? 0);
             }
-            for (const a of w.activities.filter((a) => a.matter)) expect(firmMatch(w, a.title!)?.name).toBe(a.matter);
-            expect(w.activities.filter((a) => !a.matter).every((a) => a.disposition === "pending" && !firmMatch(w, a.title!))).toBe(true);
+            for (const a of w.activities.filter((a) => a.matter)) expect(matterOf(a)?.name).toBe(a.matter);
+            expect(w.activities.filter((a) => !a.matter).every((a) => a.disposition === "pending" && !matterOf(a))).toBe(true);
         });
 
         it("reads as invented but real: no placeholders, no em dashes, no dates in the notes", () => {
             const text = JSON.stringify(world);
             expect(text).not.toMatch(/\[[A-Z][A-Z ,]{2,}\]|\bTBD\b|[Ll]orem|[\u2013\u2014]/);
-            expect(world.today.map((s) => s.note).concat(world.history.map((h) => h.note)).join(" ")).not.toMatch(/\b(January|February|March|April|May|June|July|August|September|October|November|December) \d/);
+            expect(world.today.map((s) => s.note).concat(world.history.map((h) => h.note), (world.entries ?? []).map((e) => e.narrative)).join(" ")).not.toMatch(/\b(January|February|March|April|May|June|July|August|September|October|November|December) \d/);
         });
 
         it("is a working day in the firm's zone, whenever and wherever it is opened", () => {
@@ -177,5 +194,58 @@ describe("Your Firm LLP", () => {
             }
         }
         expect(() => parseFirmWorld(JSON.stringify({ ...structuredClone(yourfirm), rulebooks: [{ client: "Nobody LLC", rules: [] }] }))).toThrow(/no matter's client/);
+    });
+});
+
+describe("Crandon Law", () => {
+    const world = crandon as FirmWorld;
+    const w = firmWorkspace(world, DAY, LOGO);
+    const kept = w.entries.filter((e) => firmDay(world, Date.parse(e.startedAt)) === DAY);
+    const number = (e: { projectID: string | null }) => w.projects.find((p) => p.id === e.projectID)!.matterNumber!;
+    const total = (list: typeof kept) => Math.round(list.reduce((sum, e) => sum + entryHours(e), 0) * 10) / 10;
+
+    it("is Daniel Whitcombe's day on the three deal matters, weighted to the Helios Series B", () => {
+        expect(w.profile).toMatchObject({ name: "Daniel Whitcombe", title: "Managing Attorney", timekeeper: "DW", rate: 725 });
+        expect(w.projects.map((p) => [p.matterNumber, p.client])).toEqual([["1187.004", "Helios BioCompute, Inc."], ["1203.002", "Vektor Cloud Systems, Inc."], ["1096.006", "Redwood Catalyst Partners, LLC"]]);
+        expect(kept).toHaveLength(11);
+        expect(total(kept)).toBe(7);
+        expect(total(kept.filter((e) => number(e) === "1187.004"))).toBe(5.1);
+        expect(total(kept.filter((e) => number(e) === "1203.002"))).toBe(1.4);
+        expect(total(kept.filter((e) => number(e) === "1096.006"))).toBe(0.5);
+        // Hours are tenths, at Daniel's rate, and every narrative is a sentence of its own.
+        for (const e of kept) { expect(Math.round(entryHours(e) * 10)).toBeCloseTo(entryHours(e) * 10, 6); expect(e.hourlyRate).toBe(725); expect(e.description).toMatch(/^[A-Z].{60,}\.$/); }
+        expect(new Set(kept.map((e) => e.description)).size).toBe(kept.length);
+        // One Redwood call waits in review, and the day comes to 7.4 hours with it.
+        const waiting = w.activities.filter((a) => a.disposition === "pending" && a.matter);
+        expect(waiting.map((a) => a.title)).toEqual(["Owen Castellanos (Redwood Catalyst) | Microsoft Teams"]);
+        expect(seconds(waiting[0])).toBe(24 * 60);
+    });
+
+    it("rests every entry on the activity behind it: e-mail, documents, calls and a web page, in order", () => {
+        for (const e of kept) {
+            expect(e.sources?.length).toBe(e.activityIDs?.length ?? 1);
+            expect(e.work?.map((x) => x.startedAt)).toEqual([...(e.work ?? [])].map((x) => x.startedAt).sort());
+            expect(e.parts?.[0].text).toBe(e.description);
+        }
+        const by = (key: string) => kept.find((e) => e.id === `crandon-entry-${DAY}-${key}`)!;
+        expect(by("spa").sources?.map((s) => [s.kind, s.label])).toEqual([["document", "2026-12-08 Helios - Series B SPA - v3 Northstar comments.docx"], ["document", "2026-12-09 Helios - Series B SPA - v3 Northstar comments - Redline vs v2.pdf"]]);
+        expect(w.evidence?.[by("spa").activityID!]).toMatchObject({ kind: "document", path: "/Crandon Law/Clients/Helios BioCompute/1187.004 Series B Financing/01 Incoming/2026-12-08 Helios - Series B SPA - v3 Northstar comments.docx" });
+        expect(by("cfo-call").sources?.map((s) => s.kind)).toEqual(["page", "window"]);
+        expect(by("cfo-call").work?.map((x) => x.app)).toEqual(["Google Chrome", "Microsoft Teams"]);
+        expect(by("cfo-call").sourceRefs).toHaveLength(1);
+        expect(by("drop").sources?.[0].kind).toBe("email");
+        expect(by("side-letters").work?.map((x) => x.app)).toEqual(["Microsoft Outlook", "Microsoft Excel"]);
+        expect(JSON.stringify(world)).toMatch(/Gregory Sato of Calloway Brandt LLP/);
+        expect(JSON.stringify(world)).not.toMatch(/back office|invoice|litigation/i);
+    });
+
+    it("has the day's kept entries ready for Clio, each on its matter number, and nothing else", () => {
+        expect(clioReady(w, kept)).toHaveLength(11);
+        const request = clioWriteRequest(w, kept.map((e) => e.id), world.marker);
+        expect(request.marker).toBe("crandon-law-demo");
+        expect(new Set(request.entries.map((e) => e.matter))).toEqual(new Set(["1187.004", "1203.002", "1096.006"]));
+        expect(request.entries.every((e) => e.date === DAY && e.rate === 725 && /^[A-Za-z0-9._-]{1,80}$/.test(e.key))).toBe(true);
+        expect(request.entries.reduce((sum, e) => sum + e.hours, 0)).toBeCloseTo(7, 6);
+        expect(w.entries.every((e) => clioCheck(w, e) === null)).toBe(true);
     });
 });

@@ -1,0 +1,310 @@
+{
+  "key": "crandon",
+  "firm": "Crandon Law",
+  "address": [
+    "36 Grattan Street",
+    "San Francisco, California 94117"
+  ],
+  "zone": "America/Los_Angeles",
+  "login": "yourfirm@lawdie.ai",
+  "hero": "1187.004",
+  "documents": "/Crandon Law/Clients",
+  "marker": "crandon-law-demo",
+  "timekeeper": {
+    "name": "Daniel Whitcombe",
+    "title": "Managing Attorney",
+    "rate": 725
+  },
+  "matters": [
+    {
+      "key": "helios-b",
+      "number": "1187.004",
+      "name": "Helios BioCompute, Inc. - Series B Preferred Stock Financing",
+      "client": "Helios BioCompute, Inc.",
+      "folder": "Helios BioCompute/1187.004 Series B Financing"
+    },
+    {
+      "key": "vektor-apa",
+      "number": "1203.002",
+      "name": "Vektor Cloud Systems, Inc. - Sale of Observability Business to Meridian",
+      "client": "Vektor Cloud Systems, Inc.",
+      "folder": "Vektor Cloud Systems/1203.002 Meridian Asset Sale"
+    },
+    {
+      "key": "redwood-iii",
+      "number": "1096.006",
+      "name": "Redwood Catalyst Partners, LLC - Formation of Redwood Catalyst Fund III, L.P.",
+      "client": "Redwood Catalyst Partners, LLC",
+      "folder": "Redwood Catalyst Partners/1096.006 Fund III Formation"
+    }
+  ],
+  "history": [
+    {
+      "matter": "helios-b",
+      "back": 6,
+      "hours": 1.4,
+      "activity": "Series B drafts for Calloway Brandt",
+      "note": "Finalize the firm's drafts of the Series B Preferred Stock Purchase Agreement, Investors' Rights Agreement and Voting Agreement and transmit to G. Sato (Calloway Brandt)."
+    },
+    {
+      "matter": "vektor-apa",
+      "back": 3,
+      "hours": 0.8,
+      "activity": "Disclosure schedules working draft",
+      "note": "Review working draft of the disclosure schedules for the sale of the Lumen observability business with T. Echeverría and R. Menjívar."
+    },
+    {
+      "matter": "redwood-iii",
+      "back": 2,
+      "hours": 0.6,
+      "activity": "LP comments summary",
+      "note": "Review summary of LP comments to the Fund III limited partnership agreement prepared by P. Venkataraman."
+    },
+    {
+      "matter": "helios-b",
+      "back": 1,
+      "hours": 0.5,
+      "activity": "Series B closing checklist",
+      "note": "Review and update the Series B closing checklist and signature page tracker with B. Santos."
+    }
+  ],
+  "entries": [
+    {
+      "key": "drop",
+      "narrative": "Review e-mail from G. Sato (Calloway Brandt) transmitting Northstar's comments to the Series B Preferred Stock Purchase Agreement, Investors' Rights Agreement and Voting Agreement; identify open points for the working group."
+    },
+    {
+      "key": "spa",
+      "narrative": "Review Northstar counsel's comments to the Series B Preferred Stock Purchase Agreement against the firm's prior draft; analyze revisions to the company's representations and warranties and the conditions to closing."
+    },
+    {
+      "key": "ira",
+      "narrative": "Review Northstar counsel's comments to the Amended and Restated Investors' Rights Agreement; analyze revisions to the registration rights, information rights and right of first offer provisions."
+    },
+    {
+      "key": "voting",
+      "narrative": "Review Northstar counsel's comments to the Amended and Restated Voting Agreement, including the board composition and drag-along provisions."
+    },
+    {
+      "key": "cfo-call",
+      "narrative": "Telephone conference with M. Feld regarding Northstar's proposed changes to the liquidation preference and the effect on the Series B economics; review NVCA model form provisions regarding same."
+    },
+    {
+      "key": "issues",
+      "narrative": "Prepare issues list for Dr. A. Rao and the board summarizing Northstar's comments to the Series B documents and recommended responses."
+    },
+    {
+      "key": "sato-call",
+      "narrative": "Telephone conference with G. Sato (Calloway Brandt) regarding open points in the Series B Preferred Stock Purchase Agreement and Investors' Rights Agreement and the timetable to the target closing."
+    },
+    {
+      "key": "apa",
+      "narrative": "Review Meridian's draft Asset Purchase Agreement for the sale of the Lumen observability business; prepare comments on the purchased assets, excluded liabilities and indemnification provisions."
+    },
+    {
+      "key": "apa-confer",
+      "narrative": "Confer with T. Echeverría regarding comments on Meridian's draft Asset Purchase Agreement and the disclosure schedules; e-mail to L. Kaplan regarding open diligence requests."
+    },
+    {
+      "key": "side-letters",
+      "narrative": "Review LP side letter requests for Redwood Catalyst Fund III, L.P. with P. Venkataraman, including most favored nation, fee and reporting requests, ahead of the first closing."
+    },
+    {
+      "key": "transmit",
+      "narrative": "Review redline of the Series B Preferred Stock Purchase Agreement against the NVCA model form; revise e-mail to Dr. A. Rao and the board transmitting the redlines and summary of Northstar's comments."
+    }
+  ],
+  "today": [
+    {
+      "start": "08:00",
+      "end": "08:06",
+      "app": "outlook",
+      "title": "Inbox - Daniel Whitcombe - Outlook",
+      "note": "Reviewed overnight e-mail and flagged items for response; choose the matter before keeping."
+    },
+    {
+      "start": "08:06",
+      "end": "08:30",
+      "app": "outlook",
+      "title": "Helios Series B - Calloway Brandt comments to the SPA, Investors' Rights Agreement and Voting Agreement",
+      "note": "E-mail from Gregory Sato of Calloway Brandt LLP, counsel to Northstar Ventures IV, L.P., with Northstar's comments to the three Series B documents attached.",
+      "matter": "helios-b",
+      "entry": "drop",
+      "document": true
+    },
+    {
+      "start": "08:30",
+      "end": "09:18",
+      "app": "word",
+      "title": "2026-12-08 Helios - Series B SPA - v3 Northstar comments.docx",
+      "note": "Northstar counsel's markup of the Series B Preferred Stock Purchase Agreement, read against the draft the firm sent.",
+      "matter": "helios-b",
+      "entry": "spa",
+      "document": true,
+      "folder": "01 Incoming"
+    },
+    {
+      "start": "09:18",
+      "end": "09:48",
+      "app": "acrobat",
+      "title": "2026-12-09 Helios - Series B SPA - v3 Northstar comments - Redline vs v2.pdf",
+      "note": "Redline of Northstar's markup of the Series B Preferred Stock Purchase Agreement against the draft the firm sent.",
+      "matter": "helios-b",
+      "entry": "spa",
+      "document": true,
+      "folder": "03 Redlines"
+    },
+    {
+      "start": "09:48",
+      "end": "10:12",
+      "app": "word",
+      "title": "2026-12-08 Helios - Investors' Rights Agreement - v3 Northstar comments.docx",
+      "note": "Northstar counsel's markup of the Amended and Restated Investors' Rights Agreement.",
+      "matter": "helios-b",
+      "entry": "ira",
+      "document": true,
+      "folder": "01 Incoming"
+    },
+    {
+      "start": "10:12",
+      "end": "10:30",
+      "app": "acrobat",
+      "title": "2026-12-09 Helios - Investors' Rights Agreement - v3 Northstar comments - Redline vs v2.pdf",
+      "note": "Redline of Northstar's markup of the Investors' Rights Agreement against the draft the firm sent.",
+      "matter": "helios-b",
+      "entry": "ira",
+      "document": true,
+      "folder": "03 Redlines"
+    },
+    {
+      "start": "10:30",
+      "end": "10:54",
+      "app": "word",
+      "title": "2026-12-08 Helios - Voting Agreement - v3 Northstar comments.docx",
+      "note": "Northstar counsel's markup of the Amended and Restated Voting Agreement.",
+      "matter": "helios-b",
+      "entry": "voting",
+      "document": true,
+      "folder": "01 Incoming"
+    },
+    {
+      "start": "10:54",
+      "end": "11:00",
+      "app": "browser",
+      "title": "Model Legal Documents - NVCA",
+      "note": "The NVCA model certificate of incorporation, checked for the model form's liquidation preference terms.",
+      "matter": "helios-b",
+      "entry": "cfo-call",
+      "url": "https://nvca.org/model-legal-documents/"
+    },
+    {
+      "start": "11:00",
+      "end": "11:36",
+      "app": "teams",
+      "title": "Marcus Feld (Helios BioCompute) | Microsoft Teams",
+      "note": "Call with Marcus Feld, Chief Financial Officer of Helios BioCompute, on the liquidation preference.",
+      "matter": "helios-b",
+      "entry": "cfo-call"
+    },
+    {
+      "start": "11:40",
+      "end": "12:22",
+      "app": "word",
+      "title": "Helios - Series B - Issues List (Northstar v3 comments).docx",
+      "note": "Issues list for the client and the board: Northstar's comments by document, with the firm's recommended response to each.",
+      "matter": "helios-b",
+      "entry": "issues",
+      "document": true,
+      "folder": "02 Drafts"
+    },
+    {
+      "start": "13:10",
+      "end": "13:40",
+      "app": "teams",
+      "title": "Gregory Sato (Calloway Brandt) | Microsoft Teams",
+      "note": "Call with Gregory Sato of Calloway Brandt LLP on the open points and the closing timetable.",
+      "matter": "helios-b",
+      "entry": "sato-call"
+    },
+    {
+      "start": "13:46",
+      "end": "14:40",
+      "app": "word",
+      "title": "Vektor - Lumen Sale - Asset Purchase Agreement - Meridian draft.docx",
+      "note": "Meridian Enterprise Holdings, LLC's draft of the Asset Purchase Agreement for the Lumen observability product line.",
+      "matter": "vektor-apa",
+      "entry": "apa",
+      "document": true,
+      "folder": "01 Incoming"
+    },
+    {
+      "start": "14:40",
+      "end": "14:58",
+      "app": "teams",
+      "title": "Tomás Echeverría | Microsoft Teams",
+      "note": "Call with Tomás Echeverría on the firm's comments to Meridian's draft and the disclosure schedules.",
+      "matter": "vektor-apa",
+      "entry": "apa-confer"
+    },
+    {
+      "start": "14:58",
+      "end": "15:10",
+      "app": "outlook",
+      "title": "Vektor / Meridian - open diligence requests and disclosure schedules",
+      "note": "E-mail to Leah Kaplan, General Counsel of Vektor Cloud Systems, listing the diligence requests still open.",
+      "matter": "vektor-apa",
+      "entry": "apa-confer",
+      "document": true
+    },
+    {
+      "start": "15:14",
+      "end": "15:26",
+      "app": "outlook",
+      "title": "Fund III - LP side letter requests",
+      "note": "E-mail from Priya Venkataraman with the side letter requests received from prospective limited partners.",
+      "matter": "redwood-iii",
+      "entry": "side-letters",
+      "document": true
+    },
+    {
+      "start": "15:26",
+      "end": "15:44",
+      "app": "excel",
+      "title": "Redwood Catalyst Fund III - Side Letter Request Tracker.xlsx",
+      "note": "Tracker of side letter requests by limited partner: most favored nation, fee and reporting terms.",
+      "matter": "redwood-iii",
+      "entry": "side-letters",
+      "document": true,
+      "folder": "02 Drafts"
+    },
+    {
+      "start": "15:50",
+      "end": "16:02",
+      "app": "acrobat",
+      "title": "2026-12-09 Helios - Series B SPA - v3 Northstar comments - Redline vs NVCA model.pdf",
+      "note": "Redline of Northstar's markup of the Series B Preferred Stock Purchase Agreement against the NVCA model form.",
+      "matter": "helios-b",
+      "entry": "transmit",
+      "document": true,
+      "folder": "03 Redlines"
+    },
+    {
+      "start": "16:02",
+      "end": "16:14",
+      "app": "outlook",
+      "title": "Helios Series B - Redlines of Northstar's comments and summary of open points",
+      "note": "Draft e-mail to Dr. Anika Rao and the board of Helios BioCompute with the redlines attached.",
+      "matter": "helios-b",
+      "entry": "transmit",
+      "document": true
+    },
+    {
+      "start": "16:20",
+      "end": "16:44",
+      "app": "teams",
+      "title": "Owen Castellanos (Redwood Catalyst) | Microsoft Teams",
+      "note": "Telephone conference with O. Castellanos and P. Venkataraman regarding responses to the LP side letter requests and the first closing timetable.",
+      "matter": "redwood-iii"
+    }
+  ]
+}
