@@ -71,19 +71,19 @@
   "entries": [
     {
       "key": "drop",
-      "narrative": "Review e-mail from G. Sato (Calloway Brandt) transmitting Northstar's comments to the Series B Preferred Stock Purchase Agreement, Investors' Rights Agreement and Voting Agreement; identify open points for the working group."
+      "narrative": "Review e-mail from G. Sato (Calloway Brandt) transmitting Northstar's comments to the Series B Preferred Stock Purchase Agreement and Voting Agreement, with comments to the Investors' Rights Agreement to follow; identify open points for the working group."
     },
     {
       "key": "spa",
       "narrative": "Review Northstar counsel's comments to the Series B Preferred Stock Purchase Agreement against the firm's prior draft; analyze revisions to the company's representations and warranties and the conditions to closing."
     },
     {
-      "key": "ira",
-      "narrative": "Review Northstar counsel's comments to the Amended and Restated Investors' Rights Agreement; analyze revisions to the registration rights, information rights and right of first offer provisions."
+      "key": "voting-board",
+      "narrative": "Review Northstar counsel's comments to the Amended and Restated Voting Agreement against the firm's prior draft; analyze revisions to the definition of Requisite Holders, the share threshold for Northstar's board designation right and the Series B Director's consent to the Mutual Director."
     },
     {
       "key": "voting",
-      "narrative": "Review Northstar counsel's comments to the Amended and Restated Voting Agreement, including the board composition and drag-along provisions."
+      "narrative": "Analyze Northstar's proposed revisions to the drag-along provisions of the Voting Agreement, including the reduction of the Preferred approval threshold from 60% to a majority, the elimination of Key Holder approval at $12.00 per Series B share and the extension of restrictive covenants to the Key Holders."
     },
     {
       "key": "cfo-call",
@@ -91,11 +91,11 @@
     },
     {
       "key": "issues",
-      "narrative": "Prepare issues list for Dr. A. Rao and the board summarizing Northstar's comments to the Series B documents and recommended responses."
+      "narrative": "Prepare issues list for Dr. A. Rao and the board summarizing Northstar's comments to the Series B Preferred Stock Purchase Agreement and Voting Agreement and recommended responses."
     },
     {
       "key": "sato-call",
-      "narrative": "Telephone conference with G. Sato (Calloway Brandt) regarding open points in the Series B Preferred Stock Purchase Agreement and Investors' Rights Agreement and the timetable to the target closing."
+      "narrative": "Telephone conference with G. Sato (Calloway Brandt) regarding open points in the Series B Preferred Stock Purchase Agreement and Voting Agreement and the timetable to the target closing."
     },
     {
       "key": "apa",
@@ -111,7 +111,7 @@
     },
     {
       "key": "transmit",
-      "narrative": "Review redline of the Series B Preferred Stock Purchase Agreement against the NVCA model form; revise e-mail to Dr. A. Rao and the board transmitting the redlines and summary of Northstar's comments."
+      "narrative": "Review redlines of Northstar's comments to the Series B Preferred Stock Purchase Agreement and Voting Agreement against the firm's prior drafts; revise e-mail to Dr. A. Rao and the board transmitting the redlines and summary of Northstar's comments."
     }
   ],
   "today": [
@@ -126,8 +126,8 @@
       "start": "08:06",
       "end": "08:30",
       "app": "outlook",
-      "title": "Helios Series B - Calloway Brandt comments to the SPA, Investors' Rights Agreement and Voting Agreement",
-      "note": "E-mail from Gregory Sato of Calloway Brandt LLP, counsel to Northstar Ventures IV, L.P., with Northstar's comments to the three Series B documents attached.",
+      "title": "Helios BioCompute Series B - Northstar comments on SPA and Voting Agreement",
+      "note": "E-mail from Gregory Sato of Calloway Brandt LLP, counsel to Northstar Ventures IV, L.P., with Northstar's comments to the Series B Preferred Stock Purchase Agreement and the Voting Agreement attached; comments to the Investors' Rights Agreement to follow separately.",
       "matter": "helios-b",
       "entry": "drop",
       "document": true
@@ -137,7 +137,7 @@
       "end": "09:18",
       "app": "word",
       "title": "2026-12-08 Helios - Series B SPA - v3 Northstar comments.docx",
-      "note": "Northstar counsel's markup of the Series B Preferred Stock Purchase Agreement, read against the draft the firm sent.",
+      "note": "Northstar counsel's markup of the Series B Preferred Stock Purchase Agreement, read against the firm's prior draft.",
       "matter": "helios-b",
       "entry": "spa",
       "document": true,
@@ -148,7 +148,7 @@
       "end": "09:48",
       "app": "acrobat",
       "title": "2026-12-09 Helios - Series B SPA - v3 Northstar comments - Redline vs v2.pdf",
-      "note": "Redline of Northstar's markup of the Series B Preferred Stock Purchase Agreement against the draft the firm sent.",
+      "note": "Redline of Northstar's markup of the Series B Preferred Stock Purchase Agreement against the firm's prior draft.",
       "matter": "helios-b",
       "entry": "spa",
       "document": true,
@@ -158,10 +158,10 @@
       "start": "09:48",
       "end": "10:12",
       "app": "word",
-      "title": "2026-12-08 Helios - Investors' Rights Agreement - v3 Northstar comments.docx",
-      "note": "Northstar counsel's markup of the Amended and Restated Investors' Rights Agreement.",
+      "title": "2026-12-08 Helios - Voting Agreement - v3 Northstar comments.docx",
+      "note": "Northstar counsel's markup of the Amended and Restated Voting Agreement: the Requisite Holders definition, Northstar's board seat and the Mutual Director.",
       "matter": "helios-b",
-      "entry": "ira",
+      "entry": "voting-board",
       "document": true,
       "folder": "01 Incoming"
     },
@@ -169,10 +169,10 @@
       "start": "10:12",
       "end": "10:30",
       "app": "acrobat",
-      "title": "2026-12-09 Helios - Investors' Rights Agreement - v3 Northstar comments - Redline vs v2.pdf",
-      "note": "Redline of Northstar's markup of the Investors' Rights Agreement against the draft the firm sent.",
+      "title": "2026-12-09 Helios - Voting Agreement - v3 Northstar comments - Redline vs v2.pdf",
+      "note": "Redline of Northstar's markup of the Voting Agreement against the firm's prior draft.",
       "matter": "helios-b",
-      "entry": "ira",
+      "entry": "voting-board",
       "document": true,
       "folder": "03 Redlines"
     },
@@ -181,7 +181,7 @@
       "end": "10:54",
       "app": "word",
       "title": "2026-12-08 Helios - Voting Agreement - v3 Northstar comments.docx",
-      "note": "Northstar counsel's markup of the Amended and Restated Voting Agreement.",
+      "note": "Northstar counsel's markup of the Amended and Restated Voting Agreement, back in it for the drag-along changes in Sections 3.1 and 3.2(b).",
       "matter": "helios-b",
       "entry": "voting",
       "document": true,
@@ -279,10 +279,21 @@
     },
     {
       "start": "15:50",
+      "end": "15:56",
+      "app": "acrobat",
+      "title": "2026-12-09 Helios - Series B SPA - v3 Northstar comments - Redline vs v2.pdf",
+      "note": "Redline of Northstar's markup of the Series B Preferred Stock Purchase Agreement against the firm's prior draft, checked before it goes to the board.",
+      "matter": "helios-b",
+      "entry": "transmit",
+      "document": true,
+      "folder": "03 Redlines"
+    },
+    {
+      "start": "15:56",
       "end": "16:02",
       "app": "acrobat",
-      "title": "2026-12-09 Helios - Series B SPA - v3 Northstar comments - Redline vs NVCA model.pdf",
-      "note": "Redline of Northstar's markup of the Series B Preferred Stock Purchase Agreement against the NVCA model form.",
+      "title": "2026-12-09 Helios - Voting Agreement - v3 Northstar comments - Redline vs v2.pdf",
+      "note": "Redline of Northstar's markup of the Voting Agreement against the firm's prior draft, checked before it goes to the board.",
       "matter": "helios-b",
       "entry": "transmit",
       "document": true,
@@ -293,7 +304,7 @@
       "end": "16:14",
       "app": "outlook",
       "title": "Helios Series B - Redlines of Northstar's comments and summary of open points",
-      "note": "Draft e-mail to Dr. Anika Rao and the board of Helios BioCompute with the redlines attached.",
+      "note": "Draft e-mail to Dr. Anika Rao and the board of Helios BioCompute with the two redlines against the firm's prior drafts attached.",
       "matter": "helios-b",
       "entry": "transmit",
       "document": true
