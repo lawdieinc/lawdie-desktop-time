@@ -3,7 +3,7 @@ import { Delegations } from "./delegations";
 import { Feed } from "./feed";
 import { Meetings } from "./meetings";
 import { flushErrorReports, report, reportFromWindow, startErrorReports } from "./errors";
-import { featuresOn } from "@shared/errorReport";
+import { featuresOn, isProcessCrash } from "@shared/errorReport";
 import { appendFileSync, existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
@@ -198,8 +198,12 @@ app.whenReady().then(() => {
     if (process.env.LAWDIE_TEST_ERROR === "1") setTimeout(() => report("test", new Error("Honeybadger test from Lawdie Time Capture"), { reason: "LAWDIE_TEST_ERROR" }), 3000);
     if (store.loadFailed) report("store", new Error("The workspace could not be loaded"), { reason: "loadFailed" });
     // A crash, not a quit: "clean-exit" is normal and "killed" is the OS or the person (force quit, a SIGTERM).
-    app.on("render-process-gone", (_e, _wc, details) => { if (details.reason !== "clean-exit" && details.reason !== "killed") report("renderer", new Error(`Renderer process gone: ${details.reason}`), { reason: String(details.exitCode) }); });
-    app.on("child-process-gone", (_e, details) => { if (details.reason !== "clean-exit" && details.reason !== "killed") report("child", new Error(`${details.type} process gone: ${details.reason}`), { reason: String(details.exitCode) }); });
+    // The GPU process leaving on a lost graphics context is Chromium's own and it starts again: logged only (isProcessCrash).
+    app.on("render-process-gone", (_e, _wc, details) => { if (isProcessCrash(details)) report("renderer", new Error(`Renderer process gone: ${details.reason}`), { reason: String(details.exitCode) }); });
+    app.on("child-process-gone", (_e, details) => {
+        if (isProcessCrash(details)) report("child", new Error(`${details.type} process gone: ${details.reason}`), { reason: String(details.exitCode) });
+        else if (details.reason !== "clean-exit") console.warn("[child]", `${details.type} process gone: ${details.reason} (${details.exitCode})`);
+    });
     ipcMain.on("reportError", (_e, payload: unknown) => reportFromWindow(payload));
     const shots = new Screenshots(join(workspacePath, "..", "screenshots"));
     shots.serve();
