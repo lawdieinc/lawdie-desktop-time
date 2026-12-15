@@ -36,9 +36,13 @@ const disconnected = (err: unknown): err is KiwiFailure => err instanceof KiwiFa
  * reached or read (502, 504), fell over (500), or the request was too large (413). Offline is not this.
  */
 const tooMuch = (err: unknown): boolean => err instanceof KiwiFailure && (err.code === "too_large" || (err.code === "transport" && /timeout|aborted/i.test(err.message)) || (err.code === "http" && [500, 502, 504].includes(err.status ?? 0)));
-/** Kiwi never answered (offline, or a slow model past the timeout): not a bug here, so logged and not reported, as sync and the feed do. */
+/**
+ * Kiwi never answered (offline, or a slow model past the timeout), or answered 503 (the client's "migration_pending":
+ * the server is deploying, restarting or waiting on its migration): not a bug here, so logged and not reported, as
+ * sync and the feed do.
+ */
 function reportUnlessTransport(scope: string, err: unknown): void {
-    if (err instanceof KiwiFailure && err.code === "transport") console.warn(`[${scope}]`, err.message);
+    if (err instanceof KiwiFailure && (err.code === "transport" || err.code === "migration_pending")) console.warn(`[${scope}]`, err.message);
     else report(scope, err);
 }
 
