@@ -80,6 +80,32 @@ describe("the AI round when Kiwi fails on joins", () => {
         expect(client.matters).toHaveBeenCalledTimes(1);
     });
 
+    // 2026-12-15, Honeybadger on 0.18.15: Kiwi answered joins with 503 (the client's "migration_pending") and it was
+    // reported as a bug here. Kiwi being unavailable is the server's state: logged, joins wait, the round goes on.
+    it("logs a Kiwi that is unavailable (503) instead of reporting it, waits to ask again, and still names matters", async () => {
+        vi.useFakeTimers();
+        try {
+            client.joins.mockRejectedValue(new KiwiFailure("migration_pending", "Kiwi is not ready for desktop sync yet (its database migration is pending)."));
+            const m = matters();
+            await suggestOnce(m);
+            expect(report).not.toHaveBeenCalled();
+            expect(console.warn).toHaveBeenCalledWith("[joins]", expect.stringContaining("not ready"));
+            expect(client.matters).toHaveBeenCalledTimes(1);
+            expect(store.status.at(-1)).toBeNull();
+            vi.advanceTimersByTime(JOINS_RETRY_MS - 60_000);
+            await suggestOnce(m);
+            expect(client.joins).toHaveBeenCalledTimes(1);
+        } finally { vi.useRealTimers(); }
+    });
+
+    it("logs a 503 in a later stage too", async () => {
+        client.joins.mockResolvedValue({ joins: [] });
+        client.matters.mockRejectedValue(new KiwiFailure("migration_pending", "Kiwi is not ready for desktop sync yet (its database migration is pending)."));
+        await suggestOnce(matters());
+        expect(report).not.toHaveBeenCalled();
+        expect(console.warn).toHaveBeenCalledWith("[matters]", expect.stringContaining("not ready"));
+    });
+
     it("stops the round and tells the person when the computer was disconnected", async () => {
         client.joins.mockRejectedValue(new KiwiFailure("device_revoked", "This computer was disconnected in Kiwi."));
         await suggestOnce(matters());
