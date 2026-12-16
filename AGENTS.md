@@ -782,7 +782,7 @@ Same day, from the same user's notes: Matters has New matter (`NewMatterSheet` i
 and optionally client, rate, number; refused for no name, "Personal" or an open matter's name; `Project.createdAt`; its page
 opens next), so a matter can exist before any time is kept on it and is in every row's Matter menu. And matters are listed in
 an order the person picks, "Most recent" (the default), "A–Z" or "Most used" (`src/shared/matterOrder.ts`, tested in
-`matterOrder.test.ts`: `matterUse()` is each matter's last work and its kept plus waiting time, `orderMatters()` sorts by it,
+`matterOrder.test.ts`: `matterUse()` is when time was last approved on each matter (since 2026-12-16: the kept sittings' `reviewedAt`, the end of the work for an entry with none left; before, its last work, waiting time included) and its kept plus waiting time, `orderMatters()` sorts by it,
 ties and matters with no time by name): one preference (`matterOrder`) set from the Matters page or inside the Matter menu
 (`MatterOrderPicker`), for both. On the Matters page "Most used" puts the time in the range shown first, so the list agrees
 with its Tracked column. Before, the page was by time in the range and the menu by name. Schema stays 3 (both optional).

@@ -360,10 +360,7 @@ function Today({ w, now, onRules, tutorial = false, focus = null, onFocused = ()
                 ) : [...days.entries()].map(([k, list]) => (
                     <div key={k}>
                         {range !== "today" && (
-                            <div className="row between day-head">
-                                <span className="eyebrow">{dayLabel(list[0].startedAt, new Date(now))}</span>
-                                <span className="muted tiny mono">{hr(sumHours(list, start, end))} · billable {hr(sumHours(list.filter((e) => e.billable), start, end))}</span>
-                            </div>
+                            <DayHead at={list[0].startedAt} now={new Date(now)} total={`${hr(sumHours(list, start, end))} · billable ${hr(sumHours(list.filter((e) => e.billable), start, end))}`} />
                         )}
                         {matterGroups(w, list).map((g) => (
                             <section className="entry-group" key={g.key}>
@@ -439,11 +436,21 @@ type EntryGroup = { key: string; project: Project | null; /** Non-billable admin
 const groupTitle = (g: EntryGroup): string => g.project?.name ?? (g.admin ? ADMIN : "No matter yet");
 const ADMIN_GROUP_TIP = "Internal and admin time. It stays in your log and is never billed, exported or synced.";
 
-/** Kept entries by the day they started, in the list's order (the Kept tab, like the Time page). */
-function keptByDay(list: readonly TimeEntry[]): [string, TimeEntry[]][] {
-    const days = new Map<string, TimeEntry[]>();
-    for (const e of list) { const k = dayKey(Date.parse(e.startedAt)); if (!days.has(k)) days.set(k, []); days.get(k)!.push(e); }
+/** A list by the day each item started, days and items in the list's order (the Activity tabs, like the Time page). */
+function byDay<T>(list: readonly T[], startedAt: (item: T) => string): [string, T[]][] {
+    const days = new Map<string, T[]>();
+    for (const x of list) { const k = dayKey(Date.parse(startedAt(x))); if (!days.has(k)) days.set(k, []); days.get(k)!.push(x); }
     return [...days.entries()];
+}
+
+/** The date break over a day's rows, the same on the Time page, every Activity tab and a matter's page: the day, and what it adds up to. */
+function DayHead({ at, now, total }: { at: string; now?: Date; total: string }): ReactNode {
+    return (
+        <div className="row between day-head">
+            <span className="day-label">{dayLabel(at, now)}</span>
+            <span className="muted small mono">{total}</span>
+        </div>
+    );
 }
 
 /** "4.4 h billed under Northlake rules": the group's billed hours in the bill on screen (no-charge lines left out). */
@@ -662,14 +669,19 @@ function ActivityScreen({ w, state, today, tutorial = null, focus = null, onFocu
                                 : <Empty title="Nothing in this period." detail="No unreviewed activity falls in this date range. Switch to All to review the rest." />
                         )}
                         {pendingDelegations.map((d) => <DelegationRow key={d.id} w={w} chain={d} byID={byID} />)}
-                        {shownRows.map((r) => {
-                            const row = rowByID.get("group" in r ? r.group.id : r.stretch.id);
-                            if (!row) return null;
-                            const common = { w, row, onMoved, match: matches.get(row.stretch.activityIDs[0]) ?? null, merged: row.sittings.some((a) => a.mergeKey), ticked: ticked.has(row.id), onTick: (on: boolean) => tick(row.id, on), approving, onApprove: () => void approve([row]), open: !!open[row.id], onToggle: () => toggle(row.id) };
-                            return "group" in r
-                                ? <MatterRow key={row.id} {...common} group={r.group} onEdit={() => edit(row, r.group.documents.slice(0, 3).map((d) => d.name).join("; "))} />
-                                : <StretchRow key={row.id} {...common} onEdit={() => edit(row, r.stretch.document?.name ?? r.stretch.name)} />;
-                        })}
+                        {byDay(shownRows, (r) => ("group" in r ? r.group.startedAt : r.stretch.startedAt)).map(([k, list]) => (
+                            <div key={k}>
+                                <DayHead at={"group" in list[0] ? list[0].group.startedAt : list[0].stretch.startedAt} total={duration(list.reduce((n, r) => n + ("group" in r ? r.group.seconds : r.stretch.seconds), 0))} />
+                                {list.map((r) => {
+                                    const row = rowByID.get("group" in r ? r.group.id : r.stretch.id);
+                                    if (!row) return null;
+                                    const common = { w, row, onMoved, match: matches.get(row.stretch.activityIDs[0]) ?? null, merged: row.sittings.some((a) => a.mergeKey), ticked: ticked.has(row.id), onTick: (on: boolean) => tick(row.id, on), approving, onApprove: () => void approve([row]), open: !!open[row.id], onToggle: () => toggle(row.id) };
+                                    return "group" in r
+                                        ? <MatterRow key={row.id} {...common} group={r.group} onEdit={() => edit(row, r.group.documents.slice(0, 3).map((d) => d.name).join("; "))} />
+                                        : <StretchRow key={row.id} {...common} onEdit={() => edit(row, r.stretch.document?.name ?? r.stretch.name)} />;
+                                })}
+                            </div>
+                        ))}
                         <ShowMore shown={shownRows.length} total={pendingRows.length} what="rows" {...more} />
                         {visiblePersonal.length > 0 && <PersonalRow groups={visiblePersonal} open={!!open.personal} onToggle={() => toggle("personal")} />}
                         {visibleShort.length > 0 && (
@@ -722,12 +734,9 @@ function ActivityScreen({ w, state, today, tutorial = null, focus = null, onFocu
                         period === "all"
                             ? <Empty title="Nothing kept yet." detail="Keep a stretch from To review and it appears here as the entry it became." />
                             : <Empty title="Nothing in this period." detail="No kept entries fall in this date range. Switch to All to see the rest." />
-                    ) : <>{keptByDay(kept.slice(0, shown)).map(([k, list]) => (
+                    ) : <>{byDay(kept.slice(0, shown), (e) => e.startedAt).map(([k, list]) => (
                         <div key={k}>
-                            <div className="row between day-head">
-                                <span className="eyebrow">{dayLabel(list[0].startedAt)}</span>
-                                <span className="muted tiny mono">{hr(sumHours(list))} · billable {hr(sumHours(list.filter((e) => e.billable)))}</span>
-                            </div>
+                            <DayHead at={list[0].startedAt} total={`${hr(sumHours(list))} · billable ${hr(sumHours(list.filter((e) => e.billable)))}`} />
                             {matterGroups(w, list).map((g) => (
                                 <section className="entry-group" key={g.key}>
                                     <GroupHead title={groupTitle(g)}
@@ -766,12 +775,15 @@ function ActivityScreen({ w, state, today, tutorial = null, focus = null, onFocu
                     period === "all"
                         ? <Empty title="No activities here yet." detail="Each sitting, one stay in one app, is listed here once reviewed." />
                         : <Empty title="Nothing in this period." detail="No activities fall in this date range. Switch to All to see the rest." />
-                ) : <>{raw.slice(0, shown).map((a) => (
+                ) : <>{byDay(raw.slice(0, shown), (a) => a.startedAt).map(([k, list]) => (
+                    <div key={k}>
+                    <DayHead at={list[0].startedAt} total={duration(list.reduce((n, a) => n + (Date.parse(a.endedAt) - Date.parse(a.startedAt)) / 1000, 0))} />
+                    {list.map((a) => (
                     <div className="activity" key={a.id}>
                         <span className="app-icon">▭</span>
                         <div className="grow">
                             <div className="small strong">{a.document?.name || a.title || a.app} <TriggerTags triggers={a.triggers} /></div>
-                            <div className="muted tiny"><MatterLabel name={a.matter} /> · {a.app} · {dayLabel(a.startedAt)} {clock(a.startedAt)} · {endedText(a, w.activities)}{a.document?.path ? ` · ${a.document.path}` : ""}<IdleTag seconds={idleSeconds([a])} /></div>
+                            <div className="muted tiny"><MatterLabel name={a.matter} /> · {a.app} · {clock(a.startedAt)} · {endedText(a, w.activities)}{a.document?.path ? ` · ${a.document.path}` : ""}<IdleTag seconds={idleSeconds([a])} /></div>
                             <Shots names={a.screenshots} />
                             {w.preferences.captureScreenshots && !(a.screenshots?.length) && a.shotError && <div className="tiny muted">No screenshot: {a.shotError}</div>}
                             {(a.screenText || a.document?.excerpt) && <div className="tiny screen-text" title="What was read from the window">{(a.screenText ?? a.document?.excerpt ?? "").replace(/\n/g, " · ").slice(0, 220)}</div>}
@@ -781,6 +793,8 @@ function ActivityScreen({ w, state, today, tutorial = null, focus = null, onFocu
                             className={"muted small status " + (a.disposition === "pending" && (a.mailReadOnly || !hasUsefulContext(a)) ? "readonly" : a.disposition)}
                             title={a.disposition === "pending" ? (a.mailReadOnly ? "Read-only email: kept in your log for visibility, not surfaced for billing approval." : !hasUsefulContext(a) ? "No screenshot or useful context captured — hidden from To review." : undefined) : undefined}
                         >{a.disposition === "kept" ? "Kept" : a.disposition === "dismissed" ? "Dismissed" : a.mailReadOnly ? "Read-only" : !hasUsefulContext(a) ? "No context" : "To review"}</span>
+                    </div>
+                    ))}
                     </div>
                 ))}<ShowMore shown={Math.min(shown, raw.length)} total={raw.length} what="sittings" {...more} /></>}
             </Panel>
@@ -1800,7 +1814,7 @@ function MattersView({ w, now, onReview, focus = null, onFocused = () => undefin
         return m;
     }, [w]);
     const rows = w.projects.map((p) => ({ p, stats: statsFor(w, p.id, start, end, amounts), waiting: waiting(p.name) }));
-    // The order picked (also the Matter menu's): most recent work, by name, or most time. On this page "most used" is
+    // The order picked (also the Matter menu's): most recently approved, by name, or most time. On this page "most used" is
     // the time in the range shown first, so the list agrees with its Tracked column, then all time.
     const order = matterOrderOf(w.preferences);
     const use = useMemo(() => matterUse(w), [w]);
@@ -1979,10 +1993,7 @@ function MatterDetail({ w, project: p, stats, waiting, label, rangeTabs, now, on
                 <div className="row between"><strong>Kept time</strong><span className="eyebrow">{label}</span></div>
                 {stats.entries.length === 0 ? <Empty title="Nothing kept in this range." detail="Pick a longer range above, or keep this matter's time from the Activity inbox." /> : [...days.entries()].map(([k, list]) => (
                     <div key={k}>
-                        <div className="row between day-head">
-                            <span className="eyebrow">{dayLabel(list[0].startedAt, new Date(now))}</span>
-                            <span className="muted tiny mono">{hr(sumHours(list))}</span>
-                        </div>
+                        <DayHead at={list[0].startedAt} now={new Date(now)} total={hr(sumHours(list))} />
                         {list.map((e) => <EntryRow key={e.id} entry={e} w={w} />)}
                     </div>
                 ))}

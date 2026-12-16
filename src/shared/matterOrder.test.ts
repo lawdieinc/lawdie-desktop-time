@@ -26,8 +26,26 @@ describe("the order matters are listed in", () => {
     it("lists by name without regard to case", () => {
         expect(sort(build(), "name")).toEqual(["acme lease", "Beta deal", "Carter trust", "Zed appeal"]);
     });
-    it("lists the matter last worked on first, and one with no time by name after", () => {
-        expect(sort(build(), "recent")).toEqual(["Zed appeal", "acme lease", "Beta deal", "Carter trust"]);
+    it("lists the matter time was last approved on first; time still waiting moves nothing up, and the rest go by name", () => {
+        expect(sort(build(), "recent")).toEqual(["Beta deal", "acme lease", "Carter trust", "Zed appeal"]);
+    });
+    it("goes by when the time was approved, not when the work was done", () => {
+        const w = build();
+        // acme's work is later in the day than Zed's, and Zed's is approved after it.
+        keepStretch(w, ["a"], { description: "Reviewed the lease", projectID: null, matter: "acme lease", billable: true }, NOW + 60_000);
+        keepStretch(w, ["z"], { description: "Outlined the brief", projectID: null, matter: "Zed appeal", billable: true }, NOW + 120_000);
+        expect(sort(w, "recent")).toEqual(["Zed appeal", "acme lease", "Beta deal", "Carter trust"]);
+        // Older work approved now goes to the top.
+        w.activities.push(act("old", -600, -540, "Beta deal"));
+        keepStretch(w, ["old"], { description: "Read the draft", projectID: null, matter: "Beta deal", billable: true }, NOW + 180_000);
+        expect(sort(w, "recent")[0]).toBe("Beta deal");
+    });
+    it("goes by the end of the work for an entry with no sitting left to say when it was approved", () => {
+        const w = build();
+        keepStretch(w, ["z"], { description: "Outlined the brief", projectID: null, matter: "Zed appeal", billable: true }, NOW);
+        w.activities = w.activities.filter((a) => a.disposition !== "kept");
+        // Zed's work ended at minute 220, Beta's at 60.
+        expect(sort(w, "recent").slice(0, 2)).toEqual(["Zed appeal", "Beta deal"]);
     });
     it("lists the matter with the most kept and waiting time first; dismissed time does not count", () => {
         const w = build();
@@ -37,7 +55,7 @@ describe("the order matters are listed in", () => {
     });
     it("counts a matter just made as recent", () => {
         const w = build();
-        addProject(w, { name: "Carter trust" }, NOW);
+        addProject(w, { name: "Carter trust" }, NOW + 60_000);
         expect(sort(w, "recent")[0]).toBe("Carter trust");
     });
 });
