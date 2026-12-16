@@ -12,8 +12,9 @@ import { dirname, join } from "node:path";
 import { app } from "electron";
 
 export const NATIVE_HOST_NAME = "co.lawdie.timecapture.native";
-/** The Lawdie Chrome extension. LAWDIE_EXTENSION_IDS (comma-separated) adds others, for an unpacked build of it. */
-export const DEFAULT_EXTENSION_IDS = ["ghheheefppjajgfbdabfjlillnioajkg"];
+/** The Lawdie Chrome extension: the unpacked install (the id its manifest `key` fixes), then the Chrome Web Store's
+    own id for it. LAWDIE_EXTENSION_IDS (comma-separated) adds others, for another build of it. */
+export const DEFAULT_EXTENSION_IDS = ["ghheheefppjajgfbdabfjlillnioajkg", "lhdlmlmekddnbompeifmjjlmijdlbgdk"];
 const EXTENSION_ID = /^[a-p]{32}$/;
 
 export type NativeHostManifest = { name: string; description: string; path: string; type: "stdio"; allowed_origins: string[] };

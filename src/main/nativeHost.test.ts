@@ -29,13 +29,14 @@ describe("the manifest", () => {
             description: expect.any(String),
             path: "/Applications/Lawdie Time Capture.app/x/native-host",
             type: "stdio",
-            allowed_origins: ["chrome-extension://ghheheefppjajgfbdabfjlillnioajkg/"],
+            // The unpacked install and the Chrome Web Store install: the store gives the extension an id of its own.
+            allowed_origins: ["chrome-extension://ghheheefppjajgfbdabfjlillnioajkg/", "chrome-extension://lhdlmlmekddnbompeifmjjlmijdlbgdk/"],
         });
     });
 
     it("leaves out anything that is not an extension id, and lists an id once", () => {
         const m = nativeHostManifest("/bin/host", [...DEFAULT_EXTENSION_IDS, ` ${OTHER_ID} `, OTHER_ID, "", "*", "https://evil.example/", "ABCDEFGHIJKLMNOPABCDEFGHIJKLMNOP", "abc"]);
-        expect(m.allowed_origins).toEqual([`chrome-extension://${DEFAULT_EXTENSION_IDS[0]}/`, `chrome-extension://${OTHER_ID}/`]);
+        expect(m.allowed_origins).toEqual([...DEFAULT_EXTENSION_IDS, OTHER_ID].map((id) => `chrome-extension://${id}/`));
     });
 });
 
@@ -111,7 +112,7 @@ describe("registering with the browsers", () => {
         const extra = "ponmlkjihgfedcbaponmlkjihgfedcba";
         registerNativeHost({ binaryPath: binary, homeDir: home, appDataDir: appData, skipReg: true, force: true, extraExtensionIDs: [extra] });
         const file = process.platform === "win32" ? join(appData, MANIFEST) : join(root(), process.platform === "darwin" ? "Google/Chrome" : "google-chrome", "NativeMessagingHosts", MANIFEST);
-        expect(read(file).allowed_origins).toEqual([DEFAULT_EXTENSION_IDS[0], OTHER_ID, extra].map((id) => `chrome-extension://${id}/`));
+        expect(read(file).allowed_origins).toEqual([...DEFAULT_EXTENSION_IDS, OTHER_ID, extra].map((id) => `chrome-extension://${id}/`));
     });
 
     it("says so when the host program is not in the build, and writes nothing", () => {

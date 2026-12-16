@@ -111,7 +111,7 @@ screenshots to this app on this computer over Chrome Native Messaging. The host 
 `scripts/build-screen-text.mjs`; one protocol, change all three) is started by the browser, speaks only length-framed
 JSON on stdout, and only writes files into `extension-inbox/` under userData (`ping`, `shot`, `segment`, `purge`; ids
 `[A-Za-z0-9_-]{4,64}`, JPEGs of 4 MB at most). `src/main/nativeHost.ts` registers it at launch for the Chromium
-browsers found (manifest files; the registry on Windows), only for the extension ids listed (`DEFAULT_EXTENSION_IDS`,
+browsers found (manifest files; the registry on Windows), only for the extension ids listed (`DEFAULT_EXTENSION_IDS`: the unpacked install and, since 2026-12-16, the Chrome Web Store install, which has an id of its own;
 `LAWDIE_EXTENSION_IDS`), and never from a harness, demo or `LAWDIE_USER_DATA` run. `src/main/extensionInbox.ts`
 reads the inbox (watch + 5 s poll; not on a `--workspace` run over the real userData, nor into a demo):
 `ingestBrowserSegment()` in model.ts (tested in `extension.test.ts`) makes the sitting pending activity with `ownerID`
