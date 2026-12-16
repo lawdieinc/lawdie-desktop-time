@@ -4,7 +4,7 @@
    ranks above a hit in its details, and newer work wins a tie. Personal time and the tutorial's sample are never
    found. The window (Search.tsx) shows the groups and opens what is picked through its `target`. */
 
-import { isPersonal, type Activity, type Workspace } from "./model";
+import { descriptionOf, isPersonal, type Activity, type Workspace } from "./model";
 import { inboxOf } from "./matters";
 import { rulebooksOf } from "./invoice";
 import { isTutorialID } from "./onboarding";
@@ -96,14 +96,14 @@ function candidates(w: Workspace): Candidate[] {
     const { groups, stretches } = inboxOf(w.activities.filter((a) => !isTutorialID(a.id)));
     for (const g of groups) {
         const sittings = g.activityIDs.map((id) => byID.get(id)).filter((a): a is Activity => !!a);
-        const said = sittings.map((a) => a.description).find(Boolean) ?? g.draft?.text;
+        const said = descriptionOf(sittings)?.text;
         out.push({ kind: "review", key: `review:${g.id}`, title: g.matter, at: g.endedAt, target: { route: "activity", row: g.id },
             detail: [said, shortDay(g.startedAt)].filter(Boolean).join(" · "),
             fields: [g.draft?.text, ...g.documents.map((d) => d.name), ...sittings.flatMap(activityFields)] });
     }
     for (const st of stretches) {
         const sittings = st.activityIDs.map((id) => byID.get(id)).filter((a): a is Activity => !!a);
-        out.push({ kind: "review", key: `review:${st.id}`, title: sittings.map((a) => a.description).find(Boolean) ?? st.name, at: st.endedAt, target: { route: "activity", row: st.id },
+        out.push({ kind: "review", key: `review:${st.id}`, title: (descriptionOf(sittings)?.by === "person" ? descriptionOf(sittings)?.text : null) ?? st.name, at: st.endedAt, target: { route: "activity", row: st.id },
             detail: [st.app, "no matter", shortDay(st.startedAt)].join(" · "),
             fields: [st.name, st.draft?.text, ...sittings.flatMap(activityFields)] });
     }

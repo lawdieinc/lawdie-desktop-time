@@ -9,7 +9,7 @@ import { report } from "./errors";
    no one enters a key. What is sent and how answers are applied is src/shared/matters.ts. */
 
 import { KiwiClient, KiwiFailure, PRODUCTS } from "@shared/kiwi";
-import { DRAFT_BATCH, MATTER_BATCH, applyDrafts, applyInsights, applyMatters, draftRequest, insightRequest, matterRequest } from "@shared/matters";
+import { DRAFT_BATCH, MATTER_BATCH, applyDrafts, applyInsights, applyMatters, draftRequest, insightRequest, matterRequest, staleRows } from "@shared/matters";
 import { SUMMARY_BATCH, applySummaries, summaryRequest } from "@shared/summaries";
 import type { Screenshots } from "./screenshots";
 import type { Store } from "./store";
@@ -18,6 +18,8 @@ import type { TokenFile } from "./sync";
 /** In the background, every half hour; opening Activity asks sooner, at most every ten minutes. */
 export const SUGGEST_EVERY_MS = 30 * 60_000;
 export const SUGGEST_ON_OPEN_MS = 10 * 60_000;
+/** A change that leaves a row's description stale (sittings moved out, dismissed, kept) is drafted again this soon after the last change. */
+export const REDRAFT_AFTER_MS = 4_000;
 /** Requests a stage makes in a round (summaries 40 sittings each, drafts 30 rows): a few normally, many on the first round of a run to clear a backlog. */
 const SUMMARY_ROUNDS = 5;
 const DRAFT_ROUNDS = 5;
@@ -54,6 +56,10 @@ export class Matters {
     /** The batch each stage asks with: halved, for the run, each time Kiwi cannot answer one (`stage`). */
     private batch: Record<Stage, number> = { summaries: SUMMARY_BATCH, matters: MATTER_BATCH, drafts: DRAFT_BATCH };
     private draftBacklogCleared = false;
+    private redraft: NodeJS.Timeout | null = null;
+    private unsubscribe: (() => void) | null = null;
+    /** The stale rows last asked about, so rows Kiwi did not answer are not asked again on every change. */
+    private staleAsked = "";
     private noSummaryRoute = false;
     /** Joins are not asked before this (after a failure), so a Kiwi that hangs on them costs one timeout, not every round. */
     private joinsAfter = 0;
@@ -65,10 +71,28 @@ export class Matters {
     start(): void {
         this.timer = setInterval(() => void this.suggest(), SUGGEST_EVERY_MS);
         setTimeout(() => void this.suggest(), 10_000);
+        // A row whose sittings changed is drafted again without waiting for the next round: once the changes stop
+        // for a moment, and only when the stale rows are not the ones already asked about.
+        this.unsubscribe = this.store.subscribe(() => {
+            if (this.redraft) clearTimeout(this.redraft);
+            this.redraft = setTimeout(() => { this.redraft = null; this.redraftStale(); }, REDRAFT_AFTER_MS);
+        });
     }
 
     stop(): void {
         if (this.timer) clearInterval(this.timer);
+        if (this.redraft) clearTimeout(this.redraft);
+        this.unsubscribe?.();
+        this.redraft = this.unsubscribe = null;
+    }
+
+    private redraftStale(): void {
+        if (this.running || this.store.loadFailed || !this.store.workspace.preferences.suggestMatters) return;
+        const stale = staleRows(this.store.workspace).sort().join("\n");
+        if (!stale) { this.staleAsked = ""; return; }
+        if (stale === this.staleAsked) return;
+        this.staleAsked = stale;
+        void this.suggest();
     }
 
     /** Ask about everything unnamed, a batch at a time. Quiet when off or already running; `minGapMs` skips it when it ran that recently. */

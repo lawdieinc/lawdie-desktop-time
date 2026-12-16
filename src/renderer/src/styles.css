@@ -516,6 +516,8 @@ textarea { padding: 9px 11px; border: 1px solid var(--line); border-radius: 8px;
 .row-check-wrap { display: inline-flex; align-items: center; flex: 0 0 auto; }
 input.row-check { flex: 0 0 auto; width: 16px; height: 16px; margin: 0; padding: 0; accent-color: var(--accent); cursor: pointer; }
 input.row-check:disabled { cursor: default; opacity: 0.45; }
+.narrative.muted { color: var(--muted); }
+.stale-note { padding: 2px 0 4px; } .stale-note .link { font-size: inherit; text-decoration: underline; }
 .narrative { font-size: 14px; font-weight: 400; line-height: 1.4; color: var(--text); user-select: text; overflow-wrap: anywhere; }
 .draft-mark { color: var(--accent); font-size: 12px; cursor: help; }
 .matter-line { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 10px; margin: 3px 0 2px; }

@@ -4,7 +4,7 @@ import { createSharer, type AppState } from "@shared/state";
 import type { ActivityTrigger, SittingSummary } from "@shared/model";
 import { defaultDelegationDescription, type DelegatedChain } from "@shared/delegations";
 import { importedRemaining } from "@shared/feed";
-import { IDLE_FLAG_SECONDS, MATTER_MAX, NOISE_SECONDS, existingMatter, isPersonal, ADMIN, descriptionOf, keptMatch, sameDayEntry, endedText, idleSeconds, PERSONAL, SCREEN_TEXT_MAX, TEXT_SIZES, screenshotTime, STRETCH_GAP_MS, intervals, seconds as entrySeconds, secondsWithin, type Activity, type DraftSource, type Interval, type PrivateStretch, type ClientRulebook, type KeepInput, type Project, type Stretch, type TimeEntry, type Workspace } from "@shared/model";
+import { IDLE_FLAG_SECONDS, MATTER_MAX, NOISE_SECONDS, existingMatter, isPersonal, ADMIN, descriptionOf, draftOf, keptMatch, sameDayEntry, endedText, idleSeconds, PERSONAL, SCREEN_TEXT_MAX, TEXT_SIZES, screenshotTime, STRETCH_GAP_MS, intervals, seconds as entrySeconds, secondsWithin, type Activity, type DraftSource, type Interval, type PrivateStretch, type ClientRulebook, type KeepInput, type Project, type Stretch, type TimeEntry, type Workspace } from "@shared/model";
 import { captureHint, describeItem, foldBriefSittings, hasUsefulContext, inboxOf, knownMatters, matterStretch, sittingLine, toReview, type MatterGroup } from "@shared/matters";
 import { SUMMARY_MIN_SECONDS } from "@shared/summaries";
 import { MATTER_ORDERS, matterOrderOf, matterUse, orderMatters, type MatterOrder } from "@shared/matterOrder";
@@ -875,12 +875,30 @@ function RowCheck({ verdict, ticked, onTick }: { verdict: ApproveVerdict; ticked
     return <span className="row-check-wrap" title={tip}><input type="checkbox" className="row-check" checked={ticked && can} disabled={!can} aria-label="Select this row" title={tip} onChange={(e) => onTick(e.target.checked)} /></span>;
 }
 
-/** A row's headline: the narrative it would be kept as, the person's or a draft (marked ✦), with the pencil; "Add a description" when there is none. */
-function Narrative({ ids, described }: { ids: string[]; described: ReturnType<typeof descriptionOf> }): ReactNode {
+/**
+ * A row's headline: the narrative it would be kept as, the person's or a draft (marked ✦), with the pencil; "Add a
+ * description" when there is none. A draft written for sittings that have since left the row is not shown: the row says
+ * it is being written again (with AI suggestions on). The person's own words stay, with how many of the sittings they
+ * were written for are gone, and a way to have the row drafted instead.
+ */
+function Narrative({ w, ids, sittings }: { w: Workspace; ids: string[]; sittings: readonly Activity[] }): ReactNode {
+    const described = descriptionOf(sittings);
+    // Only said where Kiwi can write it: with AI suggestions off, or no Kiwi connected, the row asks for a description instead.
+    const updating = !described && w.preferences.suggestMatters && !!w.sync?.targets.some((t) => t.product === "kiwi") && draftOf(sittings).stale;
+    const left = described?.left ?? 0;
     return (
-        <Editable multiline initial={described?.text ?? ""} placeholder="Describe this work" title="Describe this work: the narrative it is kept as" onSave={(text) => void window.lawdie.describeActivities(ids, text)}>
-            {described ? <div className="narrative">{described.text}{described.by !== "person" && <> <DraftMark source={described.by} /></>}</div> : null}
-        </Editable>
+        <>
+            <Editable multiline initial={described?.text ?? ""} placeholder="Describe this work" title="Describe this work: the narrative it is kept as" onSave={(text) => void window.lawdie.describeActivities(ids, text)}>
+                {described ? <div className="narrative">{described.text}{described.by !== "person" && <> <DraftMark source={described.by} /></>}</div>
+                    : updating ? <div className="narrative muted" title="Sittings left this row or joined it, so Kiwi's AI is writing its description again. Click to write your own.">Updating description…</div> : null}
+            </Editable>
+            {left > 0 && (
+                <div className="tiny muted stale-note">
+                    {left} {left === 1 ? "sitting is" : "sittings are"} no longer in this row since you wrote this.
+                    {w.preferences.suggestMatters && <> <button type="button" className="link" title="Remove your description and have Kiwi's AI draft one for the sittings here now." onClick={() => void window.lawdie.describeActivities(ids, "").then(() => window.lawdie.suggestMatters(true))}>Redraft</button></>}
+                </div>
+            )}
+        </>
     );
 }
 
@@ -1287,7 +1305,7 @@ function MatterRow({ w, row, onMoved, group: g, match, merged, ticked, onTick, a
                 <RowCheck verdict={row.verdict} ticked={ticked} onTick={onTick} />
                 <span className="app-icon matter-icon" aria-hidden="true">§</span>
                 <div className="grow">
-                    <Narrative ids={g.activityIDs} described={descriptionOf(row.sittings)} />
+                    <Narrative w={w} ids={g.activityIDs} sittings={row.sittings} />
                     <MatterLine row={row}>
                         <Editable initial={g.matter} title="Rename this matter, everywhere it appears; another matter's name merges the two" onSave={(name) => {
                             if (!name) return;
@@ -1348,7 +1366,7 @@ function StretchRow({ w, row, onMoved, match, merged, ticked, onTick, approving,
                 <RowCheck verdict={row.verdict} ticked={ticked} onTick={onTick} />
                 <span className="app-icon">▭</span>
                 <div className="grow">
-                    <Narrative ids={st.activityIDs} described={own} />
+                    <Narrative w={w} ids={st.activityIDs} sittings={row.sittings} />
                     <MatterLine row={row}>
                         <Editable initial="" placeholder="Name the matter" label="Matter" maxLength={MATTER_MAX} title="Name the matter for this time; a matter's name you already use puts it on that matter" onSave={(name) => { if (name) setMatter(name); }}>
                             <MatterLabel name={null} />

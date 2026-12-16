@@ -4,8 +4,8 @@ import {
     recover, saveEntry, seconds, secondsWithin, startTimer, stopTimer, stretchSpan, stretchesOf, syncBatches, syncRequest, validate, WorkspaceError, type Activity, type TimeEntry, type Workspace,
     MANUAL_OWNER_ID,
 } from "./model";
-import { applyDrafts, applyInsights, applyMatters, captureHint, describeItem, draftRequest, foldBriefSittings, inboxOf, insightRequest, knownMatters, matterRequest, sittingLine, toReview } from "./matters";
-import { existingMatter, keepSeparate, keptMatch, markActivityTrigger, mergeIntoEntry, renameMatterNamed, describeActivities, descriptionOf, IDLE_FLAG_SECONDS, endedText, idleSeconds, PERSONAL, SCHEMA_VERSION, SCREEN_TEXT_MAX, archiveProject, screenRecordingAttempt, cleanDocument, cleanScreenText, redact, mergeProjects, parseScreenText, setMatter, setScreenshotError, updateProject } from "./model";
+import { applyDrafts, applyInsights, applyMatters, captureHint, describeItem, draftRequest, staleRows, foldBriefSittings, inboxOf, insightRequest, knownMatters, matterRequest, sittingLine, toReview } from "./matters";
+import { existingMatter, keepSeparate, keptMatch, markActivityTrigger, mergeIntoEntry, renameMatterNamed, describeActivities, descriptionOf, draftOf, IDLE_FLAG_SECONDS, endedText, idleSeconds, PERSONAL, SCHEMA_VERSION, SCREEN_TEXT_MAX, archiveProject, screenRecordingAttempt, cleanDocument, cleanScreenText, redact, mergeProjects, parseScreenText, setMatter, setScreenshotError, updateProject } from "./model";
 import { duration, keepBounds } from "./format";
 import { activeCall, callApp, parseMacRecording, parseWindowsRecording } from "./calls";
 import { KiwiClient, KiwiFailure, PRODUCTS, destinationLabel, isDestination, normalizeServerURL, productsFor, type Product } from "./kiwi";
@@ -727,12 +727,121 @@ describe("matters", () => {
         expect(req.body.groups[0].activities.map((a) => a.document)).toEqual(["RE: Princess Pillow licence", "Princess Pillow licence v3.docx", "RE: Princess Pillow licence", null]);
         expect(req.body.examples).toEqual([{ matter: null, description: "Reviewed rent roll" }]); // only what a person wrote
         expect(applyDrafts(w, req.rows, { drafts: [{ id: req.rows[0].id, text: "  Revised trademark licence (v3)  " }, { id: "nope", text: "x" }] })).toBe(1);
-        expect(inboxOf(w.activities).groups[0].draft).toEqual({ text: "Revised trademark licence (v3)", source: "kiwi" });
+        expect(inboxOf(w.activities).groups[0].draft).toEqual({ text: "Revised trademark licence (v3)", source: "kiwi", of: { id: expect.any(String), n: 4 } });
         // Drafted rows are not asked again; the one Kiwi skipped is, unless the session already tried it.
         expect(draftRequest(w)!.rows.map((r) => r.id)).toEqual(["x1"]);
         expect(draftRequest(w, new Set(["x1:1"]))).toBeNull();
         expect(draftRequest(w, new Set(), 1)!.rows).toHaveLength(1);
         expect(applyDrafts(w, req.rows, "garbage")).toBe(0);
+    });
+
+    // 2026-12-16: "Matter description doesn't auto-update when sittings are removed or moved. If 3 of 10 sittings are
+    // moved out, the description stays stale." A row's description is on its sittings; the row is whichever are together now.
+    describe("a row's description after its sittings change", () => {
+        const PP = ["o1", "w1", "o2", "p1"];
+        const acts = (w: Workspace, ids: string[]): Activity[] => ids.map((id) => w.activities.find((a) => a.id === id)!);
+        /** Friday with the four Princess Pillow sittings drafted as one row. */
+        const drafted = (): Workspace => {
+            const w = friday();
+            setMatter(w, PP, "Princess Pillow");
+            const req = draftRequest(w)!;
+            applyDrafts(w, req.rows, { drafts: [{ id: req.rows[0].id, text: "Revised the licence and exhibit A" }] });
+            return w;
+        };
+        const answer = (w: Workspace, text: (matter: string | null) => string): void => { const req = draftRequest(w)!; applyDrafts(w, req.rows, { drafts: req.rows.map((r) => ({ id: r.id, text: text(r.matter) })) }); };
+
+        it("is whole while every sitting it was written for is in the row", () => {
+            const w = drafted();
+            expect(draftOf(acts(w, PP))).toMatchObject({ draft: { text: "Revised the licence and exhibit A", of: { n: 4 } }, stale: false });
+            expect(descriptionOf(acts(w, PP))).toEqual({ text: "Revised the licence and exhibit A", by: "kiwi" });
+            expect(staleRows(w)).toEqual([]);
+            expect(draftRequest(w)!.rows.map((r) => r.matter)).toEqual([null]); // only Excel's stretch, never drafted
+            expect(() => validate(w)).not.toThrow();
+        });
+
+        it("is stale once a sitting is moved to another matter: neither row shows it, and both are drafted again", () => {
+            const w = drafted();
+            setMatter(w, ["w1"], "Harbor Point");
+            const left = ["o1", "o2", "p1"];
+            expect(draftOf(acts(w, left))).toEqual({ draft: null, stale: true });
+            expect(descriptionOf(acts(w, left))).toBeNull();
+            expect(descriptionOf(acts(w, ["w1"]))).toBeNull(); // the sitting that moved does not take the text with it
+            expect(inboxOf(w.activities).groups.map((g) => g.draft)).toEqual([null, null]);
+            expect(staleRows(w)).toHaveLength(2);
+            expect(draftRequest(w)!.rows.map((r) => r.matter)).toEqual(["Princess Pillow", "Harbor Point", null]);
+            answer(w, (m) => (m === "Princess Pillow" ? "Email and exhibit A" : m ? "Revised the licence" : "Rent roll"));
+            expect(descriptionOf(acts(w, left))).toEqual({ text: "Email and exhibit A", by: "kiwi" });
+            expect(descriptionOf(acts(w, ["w1"]))).toEqual({ text: "Revised the licence", by: "kiwi" });
+            expect(staleRows(w)).toEqual([]);
+            expect(draftRequest(w)).toBeNull();
+        });
+
+        it("is stale once a sitting is dismissed or kept out of the row", () => {
+            const w = drafted();
+            dismissActivities(w, ["o2"], at(2000));
+            expect(draftOf(acts(w, ["o1", "w1", "p1"])).stale).toBe(true);
+            expect(draftRequest(w)!.rows[0]).toMatchObject({ matter: "Princess Pillow", activityIDs: ["o1", "w1", "p1"] });
+            const v = drafted();
+            keepStretch(v, ["o1"], { description: "Read the email", projectID: null, matter: "Princess Pillow", billable: true }, at(2000));
+            expect(staleRows(v)).toEqual(["w1:3"]);
+        });
+
+        it("is stale in a row that sittings with another row's draft have joined", () => {
+            const w = drafted();
+            setMatter(w, ["x1"], "Harbor Point");
+            answer(w, () => "Reviewed the rent roll");
+            setMatter(w, ["x1"], "Princess Pillow");
+            expect(draftOf(acts(w, [...PP, "x1"]))).toEqual({ draft: null, stale: true });
+        });
+
+        it("stands while the row only grows, until over a quarter of its time is undrafted", () => {
+            const w = drafted();
+            w.activities.push(activity({ id: "n1", app: "Microsoft Word", document: doc("Licence v4.docx"), startedAt: iso(1000), endedAt: iso(1030), matter: "Princess Pillow", matterBy: "person" }));
+            expect(descriptionOf(acts(w, [...PP, "n1"]))).toEqual({ text: "Revised the licence and exhibit A", by: "kiwi" });
+            expect(staleRows(w)).toEqual([]);
+            expect(draftRequest(w)!.rows.map((r) => r.matter)).toEqual([null]);
+            w.activities.push(activity({ id: "n2", app: "Microsoft Word", document: doc("Licence v4.docx"), startedAt: iso(1100), endedAt: iso(1400), matter: "Princess Pillow", matterBy: "person" }));
+            expect(draftRequest(w)!.rows.map((r) => r.matter)).toEqual(["Princess Pillow", null]);
+        });
+
+        it("keeps the person's own words with the row that holds most of their sittings, and says how many are gone", () => {
+            const w = drafted();
+            describeActivities(w, PP, "Negotiated the licence");
+            expect(descriptionOf(acts(w, PP))).toEqual({ text: "Negotiated the licence", by: "person" });
+            setMatter(w, ["o1"], "Harbor Point");
+            expect(descriptionOf(acts(w, ["w1", "o2", "p1"]))).toEqual({ text: "Negotiated the licence", by: "person", left: 1 });
+            expect(descriptionOf(acts(w, ["o1"]))).toBeNull(); // one of four: the words stay behind
+            expect(staleRows(w)).toEqual(["o1:1"]);
+            expect(draftRequest(w)!.rows.map((r) => r.matter)).toEqual(["Harbor Point", null]); // the person's row is never drafted over
+            // Writing it again is for the sittings here now.
+            describeActivities(w, ["w1", "o2", "p1"], "Negotiated the licence terms");
+            expect(descriptionOf(acts(w, ["w1", "o2", "p1"]))).toEqual({ text: "Negotiated the licence terms", by: "person" });
+            // Clearing it (Redraft) leaves the row to be drafted for what is in it.
+            describeActivities(w, ["w1", "o2", "p1"], "");
+            expect(descriptionOf(acts(w, ["w1", "o2", "p1"]))).toBeNull();
+            expect(draftRequest(w)!.rows.map((r) => r.matter)).toEqual(["Harbor Point", "Princess Pillow", null]);
+            expect(() => validate(w)).not.toThrow();
+        });
+
+        it("takes a description from before this was recorded as whole, unless a row holds two of them", () => {
+            const w = friday();
+            setMatter(w, PP, "Princess Pillow");
+            for (const a of acts(w, ["o1", "w1"])) a.draft = { text: "Old draft", source: "kiwi" };
+            expect(descriptionOf(acts(w, PP))).toEqual({ text: "Old draft", by: "kiwi" });
+            acts(w, ["p1"])[0].draft = { text: "Another row's draft", source: "kiwi" };
+            expect(draftOf(acts(w, PP))).toEqual({ draft: null, stale: true });
+            acts(w, ["o1"])[0].description = "Typed before";
+            expect(descriptionOf(acts(w, PP))).toEqual({ text: "Typed before", by: "person" });
+        });
+
+        it("refuses a workspace whose description is written for no sittings", () => {
+            const w = drafted();
+            acts(w, ["o1"])[0].draft!.of = { id: "x", n: 0 };
+            expect(() => validate(w)).toThrow(WorkspaceError);
+            const v = drafted();
+            acts(v, ["o1"])[0].described = { id: "", n: 2 };
+            expect(() => validate(v)).toThrow(WorkspaceError);
+        });
     });
 
     it("asks for a matter's insight when its time changed and the last one is over an hour old, never over a sample", () => {

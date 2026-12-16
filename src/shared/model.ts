@@ -316,9 +316,17 @@ export type Interval = { startedAt: string; endedAt: string };
 /** Where a draft came from: Kiwi, sample data, or the local drafter that reads capture (src/shared/narrative.ts). */
 export type DraftSource = "kiwi" | "sample" | "capture";
 const DRAFT_SOURCES = new Set<unknown>(["kiwi", "sample", "capture"]);
-export type Draft = { text: string; source: DraftSource };
+/**
+ * What a description was written for: one id for that writing, and how many sittings it was put on. A row's description
+ * is stored on its sittings, and the row itself is worked out from whichever sittings are together now, so this is how a
+ * row can tell that sittings have left since (moved to another matter, dismissed, kept, aged out): it holds fewer of the
+ * writing's sittings than `n`. Absent on a description from before 2026-12-16, which is taken to be whole.
+ */
+export type Cover = { id: string; n: number };
+const coverValid = (c: Cover | null | undefined): boolean => c == null || (typeof c.id === "string" && c.id.length > 0 && c.id.length <= 64 && Number.isInteger(c.n) && c.n >= 1);
+export type Draft = { text: string; source: DraftSource; /** The sittings it was drafted for. */ of?: Cover };
 export const DRAFT_MAX = 500;
-const draftValid = (d: Draft | null | undefined): boolean => d == null || (typeof d.text === "string" && d.text.length > 0 && d.text.length <= DRAFT_MAX && DRAFT_SOURCES.has(d.source));
+const draftValid = (d: Draft | null | undefined): boolean => d == null || (typeof d.text === "string" && d.text.length > 0 && d.text.length <= DRAFT_MAX && DRAFT_SOURCES.has(d.source) && coverValid(d.of));
 
 /** What one sitting was, in a line (or 2–3 sentences for longer work), written by Kiwi's model from what capture saw (src/shared/summaries.ts); `screenshot` when a screenshot was read too. */
 export type SittingSummary = { text: string; source: "kiwi" | "sample"; screenshot?: true };
@@ -401,6 +409,8 @@ export type Activity = {
     summary?: SittingSummary;
     /** The description the person gave it in review, before keeping: wins over the draft, and is never drafted over. */
     description?: string;
+    /** The sittings the person's description was written for (`Cover`). */
+    described?: Cover;
     /** Merged with a kept entry (that entry's id, now deleted): reviewed as one row with its sittings, and kept again. */
     mergeKey?: string;
     /** Kept entries the person said this is not more of: never offered again. */
@@ -1218,14 +1228,53 @@ export function archiveProject(w: Workspace, id: string, archived: boolean): voi
 /** The person's own description of pending activities, before keeping them; empty clears it. */
 export function describeActivities(w: Workspace, ids: string[], text: string): void {
     const given = text.replace(/\s+/g, " ").trim().slice(0, DRAFT_MAX);
-    for (const a of w.activities) if (ids.includes(a.id) && a.disposition === "pending") { if (given) a.description = given; else delete a.description; }
+    const mine = w.activities.filter((a) => ids.includes(a.id) && a.disposition === "pending");
+    const id = uuid();
+    for (const a of mine) { if (given) { a.description = given; a.described = { id, n: mine.length }; } else { delete a.description; delete a.described; } }
 }
 
-/** What a row of these activities is called: the person's description, else the AI draft. */
-export function descriptionOf(activities: readonly (Pick<Activity, "description" | "draft"> | undefined)[]): { text: string; by: "person" | DraftSource } | null {
-    const own = activities.find((a) => a?.description)?.description;
-    if (own) return { text: own, by: "person" };
-    const draft = activities.find((a) => a?.draft)?.draft;
+type Described = Pick<Activity, "description" | "draft" | "described">;
+
+/**
+ * The draft a row of these activities has, and whether one it carries is out of date. A draft stands for the row only
+ * while the row is what it was written for: every sitting that carries a draft carries the same one, and all the
+ * sittings that one was put on are still here. Sittings that came since and carry none do not make it stale (a row
+ * that grew by more than a quarter is drafted again, `draftRequest`). A stale draft is not the row's description: it
+ * is not shown, not kept, and the row is drafted again.
+ */
+export function draftOf(activities: readonly (Described | undefined)[]): { draft: Draft | null; stale: boolean } {
+    const sets = new Map<string, { draft: Draft; held: number }>();
+    for (const a of activities) {
+        if (!a?.draft) continue;
+        const key = a.draft.of?.id ?? `text:${a.draft.text}`;
+        const s = sets.get(key) ?? { draft: a.draft, held: 0 };
+        s.held += 1;
+        sets.set(key, s);
+    }
+    if (!sets.size) return { draft: null, stale: false };
+    const [only] = [...sets.values()];
+    return sets.size === 1 && only.held >= (only.draft.of?.n ?? only.held) ? { draft: only.draft, stale: false } : { draft: null, stale: true };
+}
+
+/**
+ * What a row of these activities is called: the person's description, else the AI draft when it is not stale (`draftOf`).
+ * A person's words are never dropped for being out of date: they stay with the row that holds at least half of the
+ * sittings they were written for, with `left`, how many of those sittings are no longer in it. The few sittings that
+ * went to another row do not take the words with them.
+ */
+export function descriptionOf(activities: readonly (Described | undefined)[]): { text: string; by: "person" | DraftSource; left?: number } | null {
+    const sets = new Map<string, { text: string; held: number; n: number | null }>();
+    for (const a of activities) {
+        if (!a?.description) continue;
+        const key = a.described?.id ?? `text:${a.description}`;
+        const s = sets.get(key) ?? { text: a.description, held: 0, n: a.described?.n ?? null };
+        s.held += 1;
+        sets.set(key, s);
+    }
+    let own: { text: string; held: number; n: number | null } | null = null;
+    for (const s of sets.values()) if (s.held * 2 >= (s.n ?? s.held) && (!own || s.held > own.held)) own = s;
+    if (own) return { text: own.text, by: "person", ...((own.n ?? 0) > own.held ? { left: (own.n as number) - own.held } : {}) };
+    const { draft } = draftOf(activities);
     return draft ? { text: draft.text, by: draft.source } : null;
 }
 
@@ -1883,7 +1932,6 @@ export function stretchesOf(activities: readonly Activity[], gapMs = STRETCH_GAP
             last.sittings += 1;
             last.endedBy = a.endedBy;
             last.endedTo = a.endedTo;
-            last.draft ??= a.draft ?? null;
             if (a.triggers?.length) triggered.add(last.id);
             continue;
         }
@@ -1893,6 +1941,9 @@ export function stretchesOf(activities: readonly Activity[], gapMs = STRETCH_GAP
         open.set(key, fresh);
         all.push(fresh);
     }
+    // A stretch's draft is the one written for these sittings; a stale one is not it (draftOf).
+    const byID = new Map(pending.map((a) => [a.id, a]));
+    for (const st of all) st.draft = draftOf(st.activityIDs.map((id) => byID.get(id))).draft;
     all.sort((x, y) => ms(x.startedAt) - ms(y.startedAt));
     return { stretches: all.filter((st) => st.seconds >= noiseSeconds || triggered.has(st.id)), short: all.filter((st) => st.seconds < noiseSeconds && !triggered.has(st.id)) };
 }
@@ -2039,7 +2090,7 @@ export function validate(w: Workspace): Workspace {
         billingValid(w.billing) && invoicesValid(w.invoices) &&
         w.entries.every((e) => (e.admin == null || typeof e.admin === "boolean") && validIso(e.startedAt) && validIso(e.endedAt) && ms(e.endedAt) > ms(e.startedAt) && Number.isFinite(e.hourlyRate) && e.hourlyRate >= 0 && (e.sittings == null || (Array.isArray(e.sittings) && sittingsValid(e))) && (e.activityIDs == null || Array.isArray(e.activityIDs)) && (e.drafted == null || DRAFT_SOURCES.has(e.drafted)) && shotsValid(e.screenshots, SCREENSHOTS_MAX * 20) && (e.hours == null || (Number.isFinite(e.hours) && e.hours >= 0 && e.hours <= 24))) &&
         (w.rulebooks == null || (Array.isArray(w.rulebooks) && w.rulebooks.every((r) => r && typeof r.clientId === "string" && Array.isArray(r.rules)))) &&
-        w.activities.every((a) => validIso(a.startedAt) && validIso(a.endedAt) && ms(a.endedAt) >= ms(a.startedAt) && DISPOSITIONS.has(a.disposition) && (a.reviewedAt == null || validIso(a.reviewedAt)) && (a.matter == null || (typeof a.matter === "string" && a.matter.length <= MATTER_MAX)) && (a.matterBy == null || a.matterBy === "ai" || a.matterBy === "person") && (a.timeEdited == null || a.timeEdited === true) && (a.billHours == null || (Number.isFinite(a.billHours) && a.billHours > 0 && a.billHours <= 24)) && draftValid(a.draft) && summaryValid(a.summary) && (a.extSegmentID == null || (typeof a.extSegmentID === "string" && /^[A-Za-z0-9_-]{4,64}$/.test(a.extSegmentID))) && (a.mergeKey == null || typeof a.mergeKey === "string") && (a.separateFrom == null || (Array.isArray(a.separateFrom) && a.separateFrom.length <= 20)) && (a.description == null || (typeof a.description === "string" && a.description.length <= DRAFT_MAX)) && (a.screenText == null || (typeof a.screenText === "string" && a.screenText.length <= SCREEN_TEXT_MAX)) && shotsValid(a.screenshots, SCREENSHOTS_MAX) && (a.shotError == null || (typeof a.shotError === "string" && a.shotError.length > 0 && a.shotError.length <= SHOT_ERROR_MAX)) && (a.triggers == null || (Array.isArray(a.triggers) && a.triggers.length <= 5 && a.triggers.every((t) => ACTIVITY_TRIGGERS.has(t)))) && (a.mailReadOnly == null || a.mailReadOnly === true) && (a.endedTo == null || typeof a.endedTo === "string") && (a.idle == null || (Array.isArray(a.idle) && a.idle.every((i) => validIso(i.startedAt) && validIso(i.endedAt)))) && (a.document == null || (typeof a.document.name === "string" && a.document.name.length > 0 && (a.document.excerpt ?? "").length <= EXCERPT_MAX))) &&
+        w.activities.every((a) => validIso(a.startedAt) && validIso(a.endedAt) && ms(a.endedAt) >= ms(a.startedAt) && DISPOSITIONS.has(a.disposition) && (a.reviewedAt == null || validIso(a.reviewedAt)) && (a.matter == null || (typeof a.matter === "string" && a.matter.length <= MATTER_MAX)) && (a.matterBy == null || a.matterBy === "ai" || a.matterBy === "person") && (a.timeEdited == null || a.timeEdited === true) && (a.billHours == null || (Number.isFinite(a.billHours) && a.billHours > 0 && a.billHours <= 24)) && draftValid(a.draft) && coverValid(a.described) && summaryValid(a.summary) && (a.extSegmentID == null || (typeof a.extSegmentID === "string" && /^[A-Za-z0-9_-]{4,64}$/.test(a.extSegmentID))) && (a.mergeKey == null || typeof a.mergeKey === "string") && (a.separateFrom == null || (Array.isArray(a.separateFrom) && a.separateFrom.length <= 20)) && (a.description == null || (typeof a.description === "string" && a.description.length <= DRAFT_MAX)) && (a.screenText == null || (typeof a.screenText === "string" && a.screenText.length <= SCREEN_TEXT_MAX)) && shotsValid(a.screenshots, SCREENSHOTS_MAX) && (a.shotError == null || (typeof a.shotError === "string" && a.shotError.length > 0 && a.shotError.length <= SHOT_ERROR_MAX)) && (a.triggers == null || (Array.isArray(a.triggers) && a.triggers.length <= 5 && a.triggers.every((t) => ACTIVITY_TRIGGERS.has(t)))) && (a.mailReadOnly == null || a.mailReadOnly === true) && (a.endedTo == null || typeof a.endedTo === "string") && (a.idle == null || (Array.isArray(a.idle) && a.idle.every((i) => validIso(i.startedAt) && validIso(i.endedAt)))) && (a.document == null || (typeof a.document.name === "string" && a.document.name.length > 0 && (a.document.excerpt ?? "").length <= EXCERPT_MAX))) &&
         (!w.timer || (validIso(w.timer.startedAt) && validIso(w.timer.lastHeartbeat) && ms(w.timer.lastHeartbeat) >= ms(w.timer.startedAt))) &&
         (!w.sync || (Array.isArray(w.sync.targets) && w.sync.targets.length > 0 && new Set(w.sync.targets.map((t) => t.product)).size === w.sync.targets.length &&
             w.sync.targets.every((t) => isProduct(t.product) && typeof t.serverURL === "string" && t.serverURL.length > 0 && typeof t.deviceID === "string" && t.deviceID.length > 0 && Array.isArray(t.deletedEntryIDs))));

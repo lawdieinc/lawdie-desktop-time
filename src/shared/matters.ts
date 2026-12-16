@@ -13,7 +13,7 @@
 import { duration, spanLabel } from "./format";
 import { callApp } from "./calls";
 import { hasMeaningfulTitle } from "./captureSignals";
-import { DRAFT_MAX, INSIGHT_MAX, MANUAL_OWNER_ID, MATTER_MAX, NOISE_SECONDS, PERSONAL, isAdmin, endedText, idleSeconds, intervals, isMail, isPersonal, project, seconds as entrySeconds, stretchesOf, type Activity, type Draft, type Interval, type Preferences, type Stretch, type Workspace } from "./model";
+import { DRAFT_MAX, INSIGHT_MAX, MANUAL_OWNER_ID, MATTER_MAX, NOISE_SECONDS, PERSONAL, isAdmin, endedText, idleSeconds, intervals, isMail, isPersonal, project, seconds as entrySeconds, stretchesOf, descriptionOf, draftOf, uuid, type Activity, type Draft, type Interval, type Preferences, type Stretch, type Workspace } from "./model";
 
 /** Activities per request (Kiwi's limit); the rest wait for the next round. */
 export const MATTER_BATCH = 150;
@@ -282,7 +282,6 @@ export function inboxOf(activities: readonly Activity[]): { groups: MatterGroup[
         if (ms(a.endedAt) > ms(g.endedAt)) g.endedAt = a.endedAt;
         g.seconds += spanSeconds(a);
         g.sittings += 1;
-        g.draft ??= a.draft ?? null;
         if (!g.apps.includes(a.app)) g.apps.push(a.app);
         const name = a.document?.name ?? a.title ?? a.app;
         let doc = g.documents.find((d) => d.name === name && d.app === a.app);
@@ -290,6 +289,8 @@ export function inboxOf(activities: readonly Activity[]): { groups: MatterGroup[
         doc.activityIDs.push(a.id);
         doc.seconds += spanSeconds(a);
     }
+    // A row's draft is the one written for these sittings; a stale one is not it (draftOf).
+    for (const g of byKey.values()) g.draft = draftOf(g.activityIDs.map((id) => byID.get(id))).draft;
     const all = [...byKey.values()].sort((x, y) => ms(x.startedAt) - ms(y.startedAt));
     // `g.documents` stays in chronological order of first sitting (`pending` was sorted oldest-first).
     const { stretches, short } = stretchesOf(rest);
@@ -362,7 +363,8 @@ export function reviewRows(activities: readonly Activity[]): ReviewRow[] {
 
 /**
  * The rows that need a draft: something to read, and more than a quarter of their time
- * not yet covered by one (a row that grew since it was drafted is drafted again whole).
+ * not yet covered by one (a row that grew since it was drafted is drafted again whole),
+ * or a draft that is stale (`draftOf`: sittings left the row, or came from another row with its draft).
  * `skip` holds "id:sittings" for rows already asked this session and not answered.
  * A row the person has described in review is never drafted.
  * Examples are the descriptions the person wrote themselves, so drafts follow their wording.
@@ -371,8 +373,9 @@ export function draftRequest(w: Workspace, skip: ReadonlySet<string> = new Set()
     const byID = new Map(w.activities.map((a) => [a.id, a]));
     const need = reviewRows(w.activities).filter((r) => {
         const acts = r.activityIDs.map((id) => byID.get(id)).filter((a): a is Activity => !!a);
-        const undrafted = acts.some((a) => a.description) ? 0 : acts.filter((a) => !a.draft).reduce((n, a) => n + spanSeconds(a), 0);
-        return !skip.has(`${r.id}:${r.activityIDs.length}`) && undrafted > r.seconds * 0.25 && acts.some(readable);
+        if (descriptionOf(acts)?.by === "person") return false;
+        const undrafted = acts.filter((a) => !a.draft).reduce((n, a) => n + spanSeconds(a), 0);
+        return !skip.has(`${r.id}:${r.activityIDs.length}`) && (draftOf(acts).stale || undrafted > r.seconds * 0.25) && acts.some(readable);
     }).slice(0, Math.max(1, Math.min(batch, DRAFT_BATCH)));
     if (!need.length) return null;
     const groups = need.map((r) => ({
@@ -387,7 +390,13 @@ export function draftRequest(w: Workspace, skip: ReadonlySet<string> = new Set()
     return { rows: need, body: { groups, examples } };
 }
 
-/** Each answered row's draft onto its open sittings. Returns how many rows got one. */
+/** The rows whose draft is stale, as "id:sittings": what a change to the inbox has left to draft again. */
+export function staleRows(w: Workspace): string[] {
+    const byID = new Map(w.activities.map((a) => [a.id, a]));
+    return reviewRows(w.activities).filter((r) => { const acts = r.activityIDs.map((id) => byID.get(id)); return descriptionOf(acts)?.by !== "person" && draftOf(acts).stale; }).map((r) => `${r.id}:${r.activityIDs.length}`);
+}
+
+/** Each answered row's draft onto its open sittings, with what it was written for (`Cover`). Returns how many rows got one. */
 export function applyDrafts(w: Workspace, rows: readonly ReviewRow[], answer: unknown): number {
     const list = (answer as { drafts?: unknown } | null)?.drafts;
     if (!Array.isArray(list)) return 0;
@@ -398,7 +407,9 @@ export function applyDrafts(w: Workspace, rows: readonly ReviewRow[], answer: un
         const text = typeof item?.text === "string" ? item.text.replace(/\s+/g, " ").trim().slice(0, DRAFT_MAX) : "";
         if (!row || !text) continue;
         const ids = new Set(row.activityIDs);
-        for (const a of w.activities) if (ids.has(a.id) && a.disposition === "pending") a.draft = { text, source: "kiwi" };
+        const open = w.activities.filter((a) => ids.has(a.id) && a.disposition === "pending");
+        const id = uuid();
+        for (const a of open) a.draft = { text, source: "kiwi", of: { id, n: open.length } };
         drafted += 1;
     }
     return drafted;
