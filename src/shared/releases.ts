@@ -49,6 +49,47 @@ export type Release = {
 
 export const RELEASES: readonly Release[] = [
     {
+        id: "0.18.16",
+        date: "2026-12-16",
+        title: "Descriptions that keep up, and pages that stay where you left them",
+        intro: "A row's description now follows the time that is actually in it, so moving or dismissing part of a row no longer leaves the old wording behind. Pages also remember your filters and your place when you step away and come back.",
+        items: [
+            {
+                icon: "sparkle",
+                title: "Descriptions follow the row",
+                description: "Move, dismiss or approve part of a row and its description is written again for what is left.",
+                more: "When sittings leave a row in To review, the old description is set aside and the row shows Updating description for a few seconds while a new one is drafted for the time still in it. The sittings you moved no longer carry the old wording to their new row. A description you typed yourself is kept, with a line saying how many sittings have left since you wrote it and a Redraft link if you would rather have a fresh draft.",
+                route: "activity",
+            },
+            {
+                icon: "compass",
+                title: "Pages stay where you left them",
+                description: "Filters, date ranges, unfolded rows and your scroll position are kept when you switch pages.",
+                more: "Pick a tab or a date range on Time, Activity, Matters or Settings, go to another page, and come back: it is as you left it, at the same place down the page. This lasts until you quit the app; a fresh start opens on the usual views.",
+            },
+            {
+                icon: "calendar",
+                title: "Date headings on Activity",
+                description: "Every Activity tab is now broken up by day, with larger headings that match the Time page.",
+                more: "To review, Kept, Dismissed and All each show a heading for every day with that day's total beside it, the same heading the Time page uses, now larger on both.",
+                route: "activity",
+            },
+            {
+                icon: "matter",
+                title: "Most recent means last approved",
+                description: "The matter menu's Most recent order puts the matter you last approved time on first.",
+                more: "Most recent used to follow when the work happened. It now follows when you approved it, so the matter you were just reviewing is at the top of the menu and of the Matters page.",
+                route: "matters",
+            },
+            {
+                icon: "shield",
+                title: "Works with the Chrome Web Store extension",
+                description: "The Lawdie extension installed from the Chrome Web Store now connects to this app.",
+                more: "Browser time and page screenshots reach this app from the extension as installed from the Chrome Web Store. Before this release only a hand-installed copy of the extension could connect.",
+            },
+        ],
+    },
+    {
         id: "0.18.15",
         date: "2026-12-09",
         title: "Browser time and page screenshots, straight from the extension",
