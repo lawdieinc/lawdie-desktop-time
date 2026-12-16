@@ -26,7 +26,7 @@ import { firstOf, inDateRange, lastOf, monthOf, periodRange, prevMonth, type Per
 import wordmark from "../../../resources/brand/lawdie-wordmark.png";
 
 import mark from "../../../resources/brand/lawdie-mark.png";
-import { CopyButton, Empty, Heading, Icon, Panel, Setting, Toggle } from "./ui";
+import { CopyButton, Empty, Heading, Icon, Panel, Setting, Toggle, useKept } from "./ui";
 import { Tour, Welcome } from "./Onboarding";
 import { WhatsNew } from "./WhatsNew";
 import { ExpiringCallout, ExpiringSidebar, pendingDays, retentionLabel } from "./Retention";
@@ -57,9 +57,10 @@ export function App(): ReactNode {
     const [route, setRoute] = useState<Route>("today");
     const [updateLater, setUpdateLater] = useState(false);
     const [now, setNow] = useState(Date.now());
-    // The client rules page opens over Time; Back returns to the same place on Time, the same rules applied.
+    // Each page is where it was left: how far down it was scrolled is remembered as it scrolls and put back on return.
+    // The client rules page opens over Time, from the top; Back returns to the same place on Time.
     const page = useRef<HTMLDivElement>(null);
-    const timeScroll = useRef<number | null>(null);
+    const scrolls = useRef<Partial<Record<Route, number>>>({});
     const [rulesView, setRulesView] = useState<{ book: string | null; rule: string | null }>({ book: null, rule: null });
     // Toasts: a line saying what just happened (a move, a merge, an approval), gone on its own after a few seconds; a long report stays longer.
     const [toasts, setToasts] = useState<{ id: number; text: string }[]>([]);
@@ -71,14 +72,12 @@ export function App(): ReactNode {
         setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), ms);
     }, []);
     const openRules = (book: string | null, rule: string | null = null): void => {
-        if (route === "today") timeScroll.current = page.current?.scrollTop ?? 0;
         setRulesView({ book, rule });
         setRoute("rules");
     };
     useLayoutEffect(() => {
         if (!page.current) return;
-        if (route === "today" && timeScroll.current != null) { page.current.scrollTop = timeScroll.current; timeScroll.current = null; }
-        else if (route === "rules") page.current.scrollTop = 0;
+        page.current.scrollTop = route === "rules" ? 0 : scrolls.current[route] ?? 0;
     }, [route]);
     // The welcome, once, on a workspace nobody has used (decided when the state first arrives, so finishing it never
     // brings it back); and the tutorial, a step index into TOUR_STEPS, which opens each step's screen itself.
@@ -187,7 +186,7 @@ export function App(): ReactNode {
                     <span className="divider" />
                     <span className="muted">{new Date(viewNow(w, now)).toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" })}</span>
                 </header>
-                <div className="page" ref={page}>
+                <div className="page" ref={page} onScroll={(e) => { if (e.target === e.currentTarget) scrolls.current[route] = e.currentTarget.scrollTop; }}>
                     {state.error && <Banner tone="danger" onClose={() => void window.lawdie.dismissMessage()}>{state.error}</Banner>}
                     {state.notice && <Banner onClose={() => void window.lawdie.dismissMessage()}>{state.notice}</Banner>}
                     {state.missing.screenRecording && (
@@ -265,9 +264,9 @@ function rangeBounds(key: RangeKey, now: number, from: string, to: string): { st
 }
 
 function Today({ w, now, onRules, tutorial = false, focus = null, onFocused = () => undefined }: { w: Workspace; now: number; onRules: (book: string | null, rule?: string | null) => void; tutorial?: boolean; focus?: Focus<"today"> | null; onFocused?: () => void }): ReactNode {
-    const [range, setRange] = useState<RangeKey>("today");
-    const [from, setFrom] = useState(dayKey(now - 6 * 86_400_000));
-    const [to, setTo] = useState(dayKey(now));
+    const [range, setRange] = useKept<RangeKey>("time.range", "today");
+    const [from, setFrom] = useKept("time.from", dayKey(now - 6 * 86_400_000));
+    const [to, setTo] = useKept("time.to", dayKey(now));
     // A kept entry found by search: its day, then the entry itself.
     useEffect(() => {
         if (!focus) return;
@@ -499,14 +498,14 @@ const PAGE_ROWS = 50;
 const ActivityView = memo(ActivityScreen);
 
 function ActivityScreen({ w, state, today, tutorial = null, focus = null, onFocused = () => undefined }: { w: Workspace; state: AppState; today: string; tutorial?: Tutorial | null; focus?: Focus<"activity"> | null; onFocused?: () => void }): ReactNode {
-    const [filter, setFilter] = useState<"pending" | "kept" | "dismissed" | "all">("pending");
-    const [period, setPeriod] = useState<PeriodPreset>("all");
-    const [from, setFrom] = useState(() => firstOf(prevMonth(monthOf(today))));
-    const [to, setTo] = useState(() => lastOf(prevMonth(monthOf(today))));
+    const [filter, setFilter] = useKept<"pending" | "kept" | "dismissed" | "all">("activity.filter", "pending");
+    const [period, setPeriod] = useKept<PeriodPreset>("activity.period", "all");
+    const [from, setFrom] = useKept("activity.from", () => firstOf(prevMonth(monthOf(today))));
+    const [to, setTo] = useKept("activity.to", () => lastOf(prevMonth(monthOf(today))));
     const dateRange = useMemo(() => periodRange(period, today, { from, to }), [period, today, from, to]);
-    const [sort, setSort] = useState<SortBy>("oldest");
+    const [sort, setSort] = useKept<SortBy>("activity.sort", "oldest");
     // A list is drawn a page at a time; changing the tab or the order starts again at the first page.
-    const [shown, setShown] = useState(PAGE_ROWS);
+    const [shown, setShown] = useKept("activity.shown", PAGE_ROWS);
     const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
     const setPeriodAndReset = (next: PeriodPreset): void => { setPeriod(next); setShown(PAGE_ROWS); setTicked(new Set()); };
     const more = { onMore: () => setShown((n) => n + PAGE_ROWS), onAll: () => setShown(Number.MAX_SAFE_INTEGER) };
@@ -517,9 +516,11 @@ function ActivityScreen({ w, state, today, tutorial = null, focus = null, onFocu
     const sampleOpen = !!reviewing && isTutorialID(reviewing.stretch.id);
     useEffect(() => { tutorial?.onSheet(sampleOpen); }, [sampleOpen]); // eslint-disable-line react-hooks/exhaustive-deps
     useEffect(() => { if (!tutorial && sampleOpen) setReviewing(null); }, [tutorial, sampleOpen]);
+    // The tutorial's sample is a row in To review, whatever tab was left open.
+    useEffect(() => { if (tutorial) setFilter("pending"); }, [!!tutorial]); // eslint-disable-line react-hooks/exhaustive-deps
     const tourStep = useContext(TourStepContext);
     const keepSample = async (): Promise<boolean> => { notify("That was the tutorial's sample: nothing was saved. A real stretch becomes an entry on the Time screen."); return true; };
-    const [open, setOpen] = useState<Record<string, boolean>>({});
+    const [open, setOpen] = useKept<Record<string, boolean>>("activity.open", {});
     const toggle = (id: string): void => setOpen((o) => ({ ...o, [id]: !o[id] }));
     const { groups, stretches, short, suppressed, personal } = useMemo(() => inboxOf(w.activities), [w.activities]);
     // Time moved onto a matter lands inside that matter's row: the row unfolds so the move can be seen.
@@ -1812,8 +1813,8 @@ function MatterLinks({ w }: { w: Workspace }): ReactNode {
 }
 
 function MattersView({ w, now, onReview, focus = null, onFocused = () => undefined }: { w: Workspace; now: number; onReview: () => void; focus?: Focus<"matters"> | null; onFocused?: () => void }): ReactNode {
-    const [range, setRange] = useState<RangeKey>("week");
-    const [selected, setSelected] = useState<string | null>(null);
+    const [range, setRange] = useKept<RangeKey>("matters.range", "week");
+    const [selected, setSelected] = useKept<string | null>("matters.selected", null);
     // A matter found by search (or an invoice's matter): its page, from the top.
     useEffect(() => {
         if (!focus) return;
@@ -1821,7 +1822,7 @@ function MattersView({ w, now, onReview, focus = null, onFocused = () => undefin
         onFocused();
         document.querySelector(".page")?.scrollTo(0, 0);
     }, [focus?.n]); // eslint-disable-line react-hooks/exhaustive-deps
-    const [showArchived, setShowArchived] = useState(false);
+    const [showArchived, setShowArchived] = useKept("matters.archived", false);
     const { start, end, label } = rangeBounds(range, now, "", "");
     const { groups } = useMemo(() => inboxOf(w.activities), [w.activities]);
     const waiting = (name: string): MatterGroup[] => groups.filter((g) => g.matter.toLowerCase() === name.trim().toLowerCase());
@@ -2032,7 +2033,7 @@ const SETTINGS_TABS: { key: SettingsTab; label: string; tip: string }[] = [
 function Settings({ state, now, onRules, onTour, onWelcome, onWhatsNew }: { state: AppState; now: number; onRules: (book: string | null, rule?: string | null) => void; onTour: () => void; onWelcome: () => void; onWhatsNew: () => void }): ReactNode {
     const w = state.workspace, p = w.preferences;
     const bridge = state.extensionBridge;
-    const [tab, setTab] = useState<SettingsTab>("capture");
+    const [tab, setTab] = useKept<SettingsTab>("settings.tab", "capture");
     const tourStep = useContext(TourStepContext);
     useEffect(() => { if (tourStep === "billing-settings") setTab("billing"); }, [tourStep]);
     const [office, setOffice] = useState<{ supported: boolean; errors: Record<string, string> } | null>(null);

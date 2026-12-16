@@ -1,8 +1,18 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 
 /* The small building blocks every screen is made of. Here, rather than in App.tsx, so the
    welcome and the tutorial (Onboarding.tsx) use the same ones. `tour` names a control the
    tutorial points at (a `data-tour` value; src/shared/onboarding.ts lists them). */
+
+/* What a person chose on a screen (its tab, period, order, the rows unfolded) outlives the screen: leaving for
+   another page and coming back finds it as it was left. Kept for the life of the window, under a name of its own;
+   a new window starts from the defaults. Used exactly like useState. */
+const kept = new Map<string, unknown>();
+export function useKept<T>(key: string, initial: T | (() => T)): [T, Dispatch<SetStateAction<T>>] {
+    const [value, setValue] = useState<T>(() => (kept.has(key) ? kept.get(key) as T : typeof initial === "function" ? (initial as () => T)() : initial));
+    useEffect(() => { kept.set(key, value); }, [key, value]);
+    return [value, setValue];
+}
 
 export function Heading({ eyebrow, title, subtitle }: { eyebrow?: string; title: string; subtitle?: string }): ReactNode {
     return <div className="heading">{eyebrow && <p className="eyebrow">{eyebrow}</p>}<h2 className="display">{title}</h2>{subtitle && <p className="muted">{subtitle}</p>}</div>;
