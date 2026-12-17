@@ -20,6 +20,8 @@ export type AppState = {
     missing: { screenRecording: boolean; accessibility: boolean };
     /** Write to Clio (src/main/clio.ts): whether this computer is set up for it, and the press in progress. */
     clio: { configured: boolean; busy: "write" | "undo" | null };
+    /** Approve to CMS, the same for the firm's CMS. */
+    cms: { configured: boolean; busy: "write" | "undo" | null };
     platform: NodeJS.Platform;
     appVersion: string;
     workspacePath: string;

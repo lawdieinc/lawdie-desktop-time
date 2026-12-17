@@ -127,6 +127,8 @@ export type TimeEntry = {
     tasks?: EntryTask[] | null;
     /** The Clio time entry this was written to by Write to Clio (src/shared/clio.ts); absent until then, and again after Undo. Never synced. */
     clio?: ClioMark;
+    /** The CMS time entry this was approved into by Approve to CMS (the same rules, src/shared/clio.ts); absent until then, and again after Undo. Never synced. */
+    cms?: ClioMark;
 };
 
 /** What the time sheet and invoice PDFs need beyond the entries (src/shared/invoice.ts). Written by a demo seed. */
@@ -513,6 +515,8 @@ export type Workspace = {
     delegations?: DelegationsState | null;
     /** The last Write to Clio, or the Undo of it (src/shared/clio.ts): each entry as proposed and as Clio holds it. Local only. */
     clio?: ClioRun | null;
+    /** The last Approve to CMS, or the Undo of it: each entry as proposed and as the CMS holds it. Local only. */
+    cms?: ClioRun | null;
 };
 
 export const DEFAULT_EXCLUSIONS = [

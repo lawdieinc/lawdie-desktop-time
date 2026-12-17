@@ -45,6 +45,14 @@ it("is set up only by an https address and a key from the environment", () => {
     expect(clioConfig({ LAWDIE_CLIO_TIME_URL: " https://writer.example/ ", LAWDIE_CLIO_TIME_KEY: " k " })).toEqual({ url: "https://writer.example/", key: "k" });
 });
 
+it("finds the CMS's endpoint under its own names, over https or on this computer only", () => {
+    expect(clioConfig({ LAWDIE_CLIO_TIME_URL: "https://writer.example/", LAWDIE_CLIO_TIME_KEY: "k" }, "cms")).toBeNull();
+    expect(clioConfig({ LAWDIE_CMS_TIME_URL: "https://cms.example/api/time/entries", LAWDIE_CMS_TIME_KEY: "k" }, "cms")).toEqual({ url: "https://cms.example/api/time/entries", key: "k" });
+    expect(clioConfig({ LAWDIE_CMS_TIME_URL: "http://127.0.0.1:8799/api/time/entries", LAWDIE_CMS_TIME_KEY: "k" }, "cms")).toEqual({ url: "http://127.0.0.1:8799/api/time/entries", key: "k" });
+    expect(clioConfig({ LAWDIE_CMS_TIME_URL: "http://cms.example/api/time/entries", LAWDIE_CMS_TIME_KEY: "k" }, "cms")).toBeNull();
+    expect(clioConfig({ LAWDIE_CMS_TIME_URL: "http://127.0.0.1.evil.example/", LAWDIE_CMS_TIME_KEY: "k" }, "cms")).toBeNull();
+});
+
 it("sends nothing until a press, and nothing at all when this computer is not set up", async () => {
     const store = demoStore();
     const { fetchImpl } = writer();
@@ -121,3 +129,25 @@ it("takes one press at a time", async () => {
     expect(await first).toMatchObject({ ok: false });
     expect(slow).toHaveBeenCalledTimes(1);
 });
+
+it("approves the day to the CMS under the timekeeper's name, apart from Clio, and Undo takes back only the CMS's", async () => {
+    const store = demoStore();
+    const w = writer();
+    const cms = new Clio(store, { url: "http://127.0.0.1:8799/api/time/entries", key: "cms-key" }, () => Date.parse("2026-12-09T23:00:00Z"), "crandon-law-demo", w.fetchImpl, 125_000, "cms", "Daniel Whitcombe");
+    expect(store.snapshot().cms).toEqual({ configured: true, busy: null });
+    expect(store.snapshot().clio).toEqual({ configured: false, busy: null });
+    const ids = today(store);
+    const report = await cms.write(ids);
+    expect(report).toEqual({ ok: true, message: `${ids.length} entries written to the CMS.` });
+    expect(w.calls[0].headers["x-lawdie-key"]).toBe("cms-key");
+    expect(w.calls[0].body).toMatchObject({ op: "write", user: "Daniel Whitcombe", marker: "crandon-law-demo" });
+    expect(store.workspace.entries.filter((e) => e.cms)).toHaveLength(ids.length);
+    expect(store.workspace.entries.some((e) => e.clio)).toBe(false);
+    expect(store.workspace.clio ?? null).toBeNull();
+    expect((await cms.write(ids)).message).toMatch(/already in the CMS/);
+    expect(await cms.undo()).toEqual({ ok: true, message: `${ids.length} entries removed from the CMS.` });
+    expect(store.workspace.entries.some((e) => e.cms)).toBe(false);
+    expect(w.held.size).toBe(0);
+    expect((await new Clio(store, null, Date.now, undefined, w.fetchImpl, 125_000, "cms").write(ids)).message).toBe("This computer is not set up to write to the CMS.");
+});
+

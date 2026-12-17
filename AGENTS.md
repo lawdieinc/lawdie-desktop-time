@@ -515,6 +515,16 @@ Clio record when an entry in Clio is edited or deleted here (Undo still removes 
 A firm demo's world file can now also carry `marker`, `entries` (several sittings kept as one entry), a sitting's
 `matter`, `folder` and `url`, and the apps excel, teams, zoom and browser (`src/shared/firmDemo.ts`).
 
+## Approve to CMS
+
+The same press with the firm's CMS as the destination (`WriteTarget` "cms" in `src/shared/clio.ts`; one set of rules,
+buttons, tag and panel serves both). An entry keeps a separate mark for each (`TimeEntry.clio`, `TimeEntry.cms`) and the
+workspace a separate last run, so Undo of one never touches the other. The CMS's time endpoint
+(`POST /api/time/entries`, demos repo `workflows/crandon-law/site/api/timecapture.py`) takes the Clio writer's request
+plus `user` (the timekeeper's name) and answers in the same shape. Set `LAWDIE_CMS_TIME_URL` and `LAWDIE_CMS_TIME_KEY`
+in `.env`; the address must be https, or http on this computer for a local CMS preview. Without them the button is not
+shown.
+
 ## History
 
 2026-09-25: Swift/SwiftUI app built, branded, verified on macOS (see `legacy/swift/`).

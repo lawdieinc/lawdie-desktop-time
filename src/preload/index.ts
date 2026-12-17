@@ -82,6 +82,10 @@ export const api = {
     clioWrite: (ids: string[]): Promise<{ ok: boolean; message: string }> => ipcRenderer.invoke("clioWrite", ids),
     /** Take back the last Write to Clio: exactly the Clio entries it made. */
     clioUndo: (): Promise<{ ok: boolean; message: string }> => ipcRenderer.invoke("clioUndo"),
+    /** Approve to CMS: these kept entries (by id) become time entries in the firm's CMS. */
+    cmsWrite: (ids: string[]): Promise<{ ok: boolean; message: string }> => ipcRenderer.invoke("cmsWrite", ids),
+    /** Take back the last Approve to CMS: exactly the CMS entries it made. */
+    cmsUndo: (): Promise<{ ok: boolean; message: string }> => ipcRenderer.invoke("cmsUndo"),
     /** A screenshot, full size, in the system's viewer. */
     openScreenshot: (name: string): Promise<void> => ipcRenderer.invoke("openScreenshot", name),
     showDataFolder: (): Promise<void> => ipcRenderer.invoke("showDataFolder"),

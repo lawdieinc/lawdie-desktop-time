@@ -202,10 +202,12 @@ app.whenReady().then(() => {
     const store = new Store(new WorkspaceFile(workspacePath), app.getVersion());
     // What Write to Clio tags its entries with: a firm demo's own mark, so its records can be told apart and removed.
     let clioMarker: string | undefined;
+    let timekeeper: string | undefined;      // the name Approve to CMS files an entry under
     if (firmDemo) {
         const demoDir = join(__dirname, "../../resources/demo", firmDemo);
         const world = loadFirmWorld(demoDir);
         clioMarker = world.marker;
+        timekeeper = world.timekeeper.name;
         const logo = join(userData, "billing-logo.png");
         copyFileSync(join(demoDir, "logo.png"), logo);
         const invoices = join(userData, "Invoices");
@@ -250,6 +252,8 @@ app.whenReady().then(() => {
     const updater = new Updater(store);
     // Write to Clio: only where the writer's address and key are set (src/main/clio.ts), and only on a press.
     const clio = new Clio(store, clioConfig(process.env), Date.now, clioMarker);
+    // Approve to CMS: the same press for the firm's CMS, where its time endpoint and key are set.
+    const cms = new Clio(store, clioConfig(process.env, "cms"), Date.now, clioMarker, fetch, 125_000, "cms", timekeeper);
     // `--rules-feed <url|file>`: client billing rules from the billing system; `--demo <seed.json>`: a demo workspace the feed's console drives.
     let rulesFeed: RulesFeed | null = null;
     try {
@@ -364,6 +368,8 @@ app.whenReady().then(() => {
     // Copy: an entry's narrative or a matter's number, to paste into the firm's time system. Text only, capped.
     ipcMain.handle("clioWrite", (_e, ids: unknown) => clio.write(Array.isArray(ids) ? ids.map(String) : []));
     ipcMain.handle("clioUndo", () => clio.undo());
+    ipcMain.handle("cmsWrite", (_e, ids: unknown) => cms.write(Array.isArray(ids) ? ids.map(String) : []));
+    ipcMain.handle("cmsUndo", () => cms.undo());
     ipcMain.handle("copyText", (_e, text: unknown) => { if (typeof text === "string" && text.length <= 20_000) clipboard.writeText(text); });
     // A narrative's source: an Outlook web link opens in the browser, a document from disk. Looked up here by id, so the window names no paths.
     const localPath = (p: string): string => p.replace(/^~(?=\/)/, homedir());

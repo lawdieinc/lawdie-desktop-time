@@ -213,7 +213,7 @@ export function App(): ReactNode {
                     )}
                     {state.loadFailed ? (
                         <Panel><Empty title="Your workspace needs attention" detail="Time Capture could not read the workspace. The original file is preserved." /></Panel>
-                    ) : route === "today" ? <Today w={w} clio={state.clio} now={viewNow(w, now)} onRules={openRules} tutorial={tour !== null} focus={focusOn("today")} onFocused={focused} /> : route === "rules" ? <ClientRulesView w={w} bookKey={rulesView.book} focusRule={rulesView.rule} day={dayKey(viewNow(w, now))} onBack={() => setRoute("today")} /> : route === "activity" ? <ActivityView w={w} state={state} today={dayKey(viewNow(w, now))} tutorial={tutorial} focus={focusOn("activity")} onFocused={focused} /> : route === "matters" ? <MattersView w={w} now={now} onReview={() => setRoute("activity")} focus={focusOn("matters")} onFocused={focused} /> : <Settings state={state} now={now} onRules={openRules} onTour={startTour} onWelcome={() => setWelcome(true)} onWhatsNew={() => setWhatsNew(true)} />}
+                    ) : route === "today" ? <Today w={w} clio={state.clio} cms={state.cms} now={viewNow(w, now)} onRules={openRules} tutorial={tour !== null} focus={focusOn("today")} onFocused={focused} /> : route === "rules" ? <ClientRulesView w={w} bookKey={rulesView.book} focusRule={rulesView.rule} day={dayKey(viewNow(w, now))} onBack={() => setRoute("today")} /> : route === "activity" ? <ActivityView w={w} state={state} today={dayKey(viewNow(w, now))} tutorial={tutorial} focus={focusOn("activity")} onFocused={focused} /> : route === "matters" ? <MattersView w={w} now={now} onReview={() => setRoute("activity")} focus={focusOn("matters")} onFocused={focused} /> : <Settings state={state} now={now} onRules={openRules} onTour={startTour} onWelcome={() => setWelcome(true)} onWhatsNew={() => setWhatsNew(true)} />}
                 </div>
             </main>
             {toasts.length > 0 && (
@@ -269,7 +269,7 @@ function rangeBounds(key: RangeKey, now: number, from: string, to: string): { st
     return { start: f, end: Math.max(t, f + 86_400_000), label: `${new Date(f).toLocaleDateString([], { month: "short", day: "numeric" })} – ${new Date(t - 1).toLocaleDateString([], { month: "short", day: "numeric" })}` };
 }
 
-function Today({ w, clio, now, onRules, tutorial = false, focus = null, onFocused = () => undefined }: { w: Workspace; clio: AppState["clio"]; now: number; onRules: (book: string | null, rule?: string | null) => void; tutorial?: boolean; focus?: Focus<"today"> | null; onFocused?: () => void }): ReactNode {
+function Today({ w, clio, cms, now, onRules, tutorial = false, focus = null, onFocused = () => undefined }: { w: Workspace; clio: AppState["clio"]; cms: AppState["cms"]; now: number; onRules: (book: string | null, rule?: string | null) => void; tutorial?: boolean; focus?: Focus<"today"> | null; onFocused?: () => void }): ReactNode {
     const [range, setRange] = useState<RangeKey>("today");
     const [from, setFrom] = useState(dayKey(now - 6 * 86_400_000));
     const [to, setTo] = useState(dayKey(now));
@@ -352,6 +352,7 @@ function Today({ w, clio, now, onRules, tutorial = false, focus = null, onFocuse
             )}
             {imported.length > 0 && <ImportedPanel w={w} />}
             <ClioPanel w={w} />
+            <ClioPanel w={w} target="cms" />
             <Panel tour="entries">
                 <div className="row between">
                     <strong>{range === "today" ? "Your day, in focus" : "Entries"}</strong>
@@ -359,6 +360,7 @@ function Today({ w, clio, now, onRules, tutorial = false, focus = null, onFocuse
                         <span className="eyebrow">{label}</span>
                         <button type="button" className="quiet" disabled={entries.length === 0} title="Project, date, hours and description of each kept entry shown here" onClick={() => void window.lawdie.exportCsv(entries.map((e) => e.id), `Lawdie time ${dayKey(start || Date.parse(entries[0]?.startedAt ?? new Date(now).toISOString()))} to ${dayKey(end - 1)}.csv`)}>Export CSV</button>
                         <ClioButtons w={w} clio={clio} entries={entries} notify={notify} />
+                        <ClioButtons w={w} clio={cms} entries={entries} notify={notify} target="cms" />
                     </span>
                 </div>
                 {adding && <AddEntryForm w={w} day={dayKey(now)} onClose={() => setAdding(false)} />}
@@ -418,6 +420,7 @@ function EntryRow({ entry, w, lines, book = null, onRules = () => undefined }: {
             {entry.status === "suggested" && <button type="button" className="fix" title={SUGGESTED_TIP} onClick={() => void window.lawdie.editEntry(entry.id, { confirm: true })}>Confirm</button>}
             {entry.status === "flagged" && <button type="button" className="fix" title={flaggedTip(entry)} onClick={() => setEditing(true)}>{entry.projectID ? "Fix and confirm" : "Assign and edit"}</button>}
             <ClioTag entry={entry} />
+            <ClioTag entry={entry} target="cms" />
             <HoursEdit hours={entryHours(entry)} title={`${timeBlock(entry)}.`} onSave={(h) => { if (h !== null) void window.lawdie.editEntry(entry.id, { hours: h }); }} />
             {/* Under a client's rules the narrative as billed, each line of a split entry on its own line; else the entry as kept. */}
             {/* Non-billable admin has no Copy: it is never pasted into a time system. */}

@@ -145,3 +145,43 @@ describe("an undo", () => {
         expect(() => recordClioUndo(emptyWorkspace(), [], new Map(), NOW)).toThrow(/no Clio write/);
     });
 });
+
+describe("Approve to CMS: the same rules with the CMS as the destination", () => {
+    it("keeps its own mark and its own run, so an entry can be in Clio, in the CMS or in both", () => {
+        const w = workspace();
+        const toClio = clioWriteRequest(w, ["a"]);
+        recordClioWrite(w, readWriteAnswer(toClio, answerFor(toClio)), NOW);
+        expect(clioCheck(w, w.entries[0])).toMatch(/already in Clio/);
+        expect(clioCheck(w, w.entries[0], "cms")).toBeNull();
+        expect(clioReady(w, w.entries, "cms").map((e) => e.id)).toEqual(["a", "b", "c"]);
+
+        const request = clioWriteRequest(w, ["a", "b"], "crandon-law-demo", "cms", "Daniel Whitcombe");
+        expect(request).toMatchObject({ op: "write", marker: "crandon-law-demo", user: "Daniel Whitcombe" });
+        expect(recordClioWrite(w, readWriteAnswer(request, answerFor(request, (r, n) => ({ ...r, id: 1001 + n })), "cms"), NOW, "cms")).toEqual({ written: 2, failed: 0 });
+        expect(w.entries.map((e) => e.cms?.id)).toEqual([1001, 1002, undefined]);
+        expect(w.entries[0].clio?.id).toBe(9000);
+        expect(clioCheck(w, w.entries[0], "cms")).toMatch(/already in the CMS/);
+        expect(clioUndoIDs(w, "cms")).toEqual([1001, 1002]);
+        expect(clioUndoIDs(w)).toEqual([9000]);
+        validate(w);
+        expect(parseWorkspace(JSON.stringify(w)).entries[0].cms?.id).toBe(1001);
+        expect(JSON.stringify(syncRequest(w, "device"))).not.toContain("1001");
+
+        const { gone, left } = readUndoAnswer([1001, 1002], { results: [{ id: 1001, gone: true }] }, "cms");
+        expect(left.get(1002)).toBe("The CMS did not confirm that it is gone.");
+        expect(recordClioUndo(w, gone, left, NOW, "cms")).toEqual({ removed: 1, left: 1 });
+        expect(w.entries.map((e) => e.cms?.id)).toEqual([undefined, 1002, undefined]);
+        expect(w.entries[0].clio?.id).toBe(9000);
+        expect(w.cms?.kind).toBe("undo");
+    });
+
+    it("says what is wrong in the CMS's name, and refuses a workspace whose CMS mark is not a record", () => {
+        const w = workspace();
+        const request = clioWriteRequest(w, ["a"], undefined, "cms");
+        expect(readWriteAnswer(request, {}, "cms")[0].problem).toBe("The CMS did not confirm this entry.");
+        expect(() => clioWriteRequest(w, [], undefined, "cms")).toThrow(/ready for the CMS/);
+        expect(() => recordClioUndo(emptyWorkspace(), [], new Map(), NOW, "cms")).toThrow(/no CMS approval/);
+        (w.entries[0] as unknown as { cms: unknown }).cms = { id: "x" };
+        expect(() => validate(w)).toThrow();
+    });
+});
