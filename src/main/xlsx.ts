@@ -4,21 +4,51 @@
 
 import { inflateRawSync } from "node:zlib";
 
-export function unzip(buf: Buffer): Map<string, Buffer> {
+/* Limits on what one archive may cost. The file is whatever the person was sent, so every
+   length and offset in it is a claim, checked against the bytes actually there, and nothing
+   inflates past a fixed size: a few kilobytes of zip can otherwise expand to gigabytes in
+   the app's main process. The sizes are far above any time-system export or Word document. */
+export const ZIP_LIMITS = { file: 64 * 1024 * 1024, entry: 128 * 1024 * 1024, total: 256 * 1024 * 1024, entries: 5000 };
+
+const tooBig = (): Error => new Error("This file is too large to read.");
+const broken = (): Error => new Error("This file is damaged or is not the kind of file it says it is.");
+
+/* The entries of a zip, inflated. `want` names the entries the caller will read; the rest
+   are never inflated. */
+export function unzip(buf: Buffer, want?: (name: string) => boolean, limits = ZIP_LIMITS): Map<string, Buffer> {
+    if (buf.length > limits.file) throw tooBig();
     const files = new Map<string, Buffer>();
     const eocd = buf.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
     if (eocd < 0) throw new Error("This is not an .xlsx file.");
+    if (eocd + 22 > buf.length) throw broken();
     const count = buf.readUInt16LE(eocd + 10);
+    if (count > limits.entries) throw tooBig();
     let off = buf.readUInt32LE(eocd + 16);
-    for (let i = 0; i < count && buf.readUInt32LE(off) === 0x02014b50; i++) {
+    let total = 0;
+    for (let i = 0; i < count; i++) {
+        if (off + 46 > buf.length) throw broken();
+        if (buf.readUInt32LE(off) !== 0x02014b50) break;
         const method = buf.readUInt16LE(off + 10), size = buf.readUInt32LE(off + 20);
         const nameLen = buf.readUInt16LE(off + 28), extraLen = buf.readUInt16LE(off + 30), commentLen = buf.readUInt16LE(off + 32);
         const local = buf.readUInt32LE(off + 42);
+        if (off + 46 + nameLen > buf.length) throw broken();
         const name = buf.toString("utf8", off + 46, off + 46 + nameLen);
-        const start = local + 30 + buf.readUInt16LE(local + 26) + buf.readUInt16LE(local + 28);
-        const data = buf.subarray(start, start + size);
-        files.set(name, method === 8 ? inflateRawSync(data) : Buffer.from(data));
         off += 46 + nameLen + extraLen + commentLen;
+        if (want && !want(name)) continue;
+        if (local + 30 > buf.length) throw broken();
+        const start = local + 30 + buf.readUInt16LE(local + 26) + buf.readUInt16LE(local + 28);
+        if (start + size > buf.length) throw broken();
+        const data = buf.subarray(start, start + size);
+        const room = Math.min(limits.entry, limits.total - total);
+        let out: Buffer;
+        if (method === 8) {
+            try { out = inflateRawSync(data, { maxOutputLength: Math.max(room, 1) }); }
+            catch (err) { throw (err as NodeJS.ErrnoException).code === "ERR_BUFFER_TOO_LARGE" ? tooBig() : broken(); }
+        } else if (method === 0) out = Buffer.from(data);
+        else throw broken();
+        if (out.length > room) throw tooBig();
+        total += out.length;
+        files.set(name, out);
     }
     return files;
 }
@@ -28,7 +58,7 @@ const texts = (xml: string): string => [...xml.matchAll(/<t[^>]*>([\s\S]*?)<\/t>
 const column = (ref: string): number => [...(ref.match(/^[A-Z]+/)?.[0] ?? "A")].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0) - 1;
 
 export function readXlsx(buf: Buffer): string[][] {
-    const files = unzip(buf);
+    const files = unzip(buf, (name) => name === "xl/sharedStrings.xml" || /^xl\/worksheets\/sheet\d+\.xml$/.test(name));
     const shared = [...(files.get("xl/sharedStrings.xml")?.toString("utf8") ?? "").matchAll(/<si>([\s\S]*?)<\/si>/g)].map((m) => texts(m[1]));
     const sheetName = [...files.keys()].filter((k) => /^xl\/worksheets\/sheet\d+\.xml$/.test(k)).sort()[0];
     if (!sheetName) throw new Error("The workbook has no sheet.");

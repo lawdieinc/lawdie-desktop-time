@@ -4,7 +4,7 @@ import { Feed } from "./feed";
 import { Meetings } from "./meetings";
 import { flushErrorReports, report, reportFromWindow, startErrorReports } from "./errors";
 import { featuresOn } from "@shared/errorReport";
-import { appendFileSync, existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { homedir, hostname } from "node:os";
@@ -19,7 +19,7 @@ import { billDateBounds, isDay } from "@shared/dateRange";
 import { footerTemplate, invoiceHtml, timeSheetHtml } from "@shared/invoiceHtml";
 import { applyRules, type AppliedBill } from "@shared/applyRules";
 import { timeSheetDocx } from "./docx";
-import { readXlsx } from "./xlsx";
+import { readXlsx, ZIP_LIMITS } from "./xlsx";
 import { appIcon, chooseApp, installedApps } from "./apps";
 import { addProject, archiveProject, closeActivity, setNarrative, deleteEntry, dismissActivities, describeActivities, editEntry, invoiceIssued, issueInvoice, keepLines, keepSeparate, mergeIntoEntry, mergeProjects, nextInvoiceNumber, pendingDays, pendingExpiring, referencedScreenshots, renameMatterNamed, setBilling, setBillingFile, setMatter, updateProject, type BillingSetup, type EntryChange, type InvoiceTerms, type KeepInput, type KeepLine, type Preferences, type ProjectChange, type Workspace } from "@shared/model";
 import { dismissDelegation, keepDelegation, type KeepDelegationInput } from "@shared/delegations";
@@ -387,6 +387,8 @@ app.whenReady().then(() => {
     // Import entries typed into the firm's time system (.csv or .xlsx). They show as typed until "Link sources and draft narratives".
     const importFile = (file: string): boolean => {
         try {
+            // Sized before it is read: the file is whatever the person was sent.
+            if (statSync(file).size > ZIP_LIMITS.file) throw new Error("This file is too large to read.");
             const table = /\.xlsx$/i.test(file) ? readXlsx(readFileSync(file)) : parseCsv(readFileSync(file, "utf8"));
             const year = new Date(clock()).getFullYear();
             const rows = typedRows(table, year);
