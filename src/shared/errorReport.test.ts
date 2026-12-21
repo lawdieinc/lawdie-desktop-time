@@ -10,6 +10,15 @@ describe("error reports", () => {
         expect(scrubText("deadbeefdeadbeefdeadbeef on port 54321   now")).toBe("<hex> on port <n> now");
         expect(scrubText("x".repeat(900)).length).toBe(500);
     });
+    it("keeps an HTTP status and masks every other number", () => {
+        expect(scrubText("Kiwi answered HTTP 429 after 1500 ms")).toBe("Kiwi answered HTTP 429 after <n> ms");
+        expect(scrubText("Request failed with status code 502")).toBe("Request failed with status code 502");
+        expect(scrubText("HTTP 4290")).toBe("HTTP <n>");
+        expect(scrubText("status 12345")).toBe("status <n>");
+        expect(scrubText("status 600")).toBe("status <n>");
+        expect(scrubText("port 503 closed")).toBe("port <n> closed");
+    });
+
     it("keeps only the frames of a stack and names a group by its first one", () => {
         const stack = "Error: /Users/jane/secret.docx\n    at keepStretch (/Users/jane/app/out/main/index.js:120:5)\n    at Object.<anonymous> (/x/y.js:1:1)";
         expect(framesOf(stack)).toBe("at keepStretch (~/app/out/main/index.js:<n>:5)\nat Object.<anonymous> (/x/y.js:1:1)");

@@ -16,10 +16,18 @@ export const MAX_PER_GROUP_HOUR = 10;
 /** Context keys a notice may carry; anything else is dropped. */
 export const CONTEXT_KEYS = ["source", "scope", "version", "platform", "features", "install", "reason"] as const;
 
+// Runs of 3+ digits are masked, except an HTTP status (100-599) right after
+// "HTTP", "status" or "status code": it says which failure this is and identifies no one.
+const NUMBER = /(\b(?:HTTP|status(?: code)?)\b\W{0,3})?(\d{3,})/gi;
+function keepHttpStatus(match: string, lead: string | undefined, digits: string): string {
+    const status = Number(digits);
+    return lead && digits.length === 3 && status >= 100 && status <= 599 ? match : `${lead ?? ""}<n>`;
+}
+
 /**
  * A message with anything that could name a person or a file taken out: secrets, emails,
- * ids, long hex, numbers of three digits or more, and the home folder (a desktop app's
- * messages are full of paths such as /Users/jane/Documents/…).
+ * ids, long hex, numbers of three digits or more (an HTTP status excepted), and the home
+ * folder (a desktop app's messages are full of paths such as /Users/jane/Documents/…).
  */
 export function scrubText(text: string, max = SCRUB_MAX): string {
     return text
@@ -31,7 +39,7 @@ export function scrubText(text: string, max = SCRUB_MAX): string {
         .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "<email>")
         .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, "<id>")
         .replace(/\b[0-9a-f]{16,}\b/gi, "<hex>")
-        .replace(/\d{3,}/g, "<n>")
+        .replace(NUMBER, keepHttpStatus)
         .replace(/\s+/g, " ")
         .trim()
         .slice(0, max);
