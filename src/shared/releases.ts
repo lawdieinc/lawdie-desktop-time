@@ -49,6 +49,20 @@ export type Release = {
 
 export const RELEASES: readonly Release[] = [
     {
+        id: "0.19.0",
+        date: "2026-12-22",
+        title: "Report a problem, with a picture",
+        intro: "When something in Time Capture goes wrong or could work better, you can now tell us from inside the app, and show us where with a picture of the window.",
+        items: [
+            {
+                icon: "shield",
+                title: "Report a problem",
+                description: "Tell us what went wrong from the sidebar or the tray, with a picture of the window if you like.",
+                more: "Report a problem sits at the bottom of the sidebar and in the tray menu. Say what happened, and if it helps, press Snip the window: open the screen the problem is on, press Snip and drag a box over it. Text, pictures and what is in fields are hidden in the picture, so only the layout shows. We get what you wrote, the picture, the app version, your system and your Kiwi email so we can reply; nothing else from your workspace is sent.",
+            },
+        ],
+    },
+    {
         id: "0.18.16",
         date: "2026-12-16",
         title: "Descriptions that keep up, and pages that stay where you left them",
