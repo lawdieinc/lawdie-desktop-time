@@ -29,6 +29,7 @@ import mark from "../../../resources/brand/lawdie-mark.png";
 import { CopyButton, Empty, Heading, Icon, Panel, Setting, Toggle, useKept } from "./ui";
 import { Tour, Welcome } from "./Onboarding";
 import { WhatsNew } from "./WhatsNew";
+import { ReportProblem } from "./Report";
 import { ExpiringCallout, ExpiringSidebar, pendingDays, retentionLabel } from "./Retention";
 import { LATEST_RELEASE, needsWhatsNew } from "@shared/releases";
 import { TOUR_STEPS, isTutorialID, needsWelcome, stepAfter, tutorialStretch } from "@shared/onboarding";
@@ -85,6 +86,9 @@ export function App(): ReactNode {
     // What's new: once after an update (src/shared/releases.ts), or from Settings and the tray; dismissing marks it seen.
     const [whatsNew, setWhatsNew] = useState(false);
     const dismissWhatsNew = (): void => { setWhatsNew(false); void window.lawdie.setPreference("seenRelease", LATEST_RELEASE.id); };
+    // Report a problem (Report.tsx): from the sidebar and the tray.
+    const [reporting, setReporting] = useState(false);
+    const closeReport = useCallback((): void => setReporting(false), []);
     const decided = useRef(false);
     const [tour, setTour] = useState<number | null>(null);
     const [keepOpen, setKeepOpen] = useState(false);
@@ -118,6 +122,7 @@ export function App(): ReactNode {
         const offRoute = window.lawdie.onRoute((r) => {
             if (r === "welcome") setWelcome(true);
             else if (r === "whatsnew") setWhatsNew(true);
+            else if (r === "report") setReporting(true);
             else if (r === "tutorial") startTour();
             else if (r === "rules" || ROUTES.some((x) => x.key === r)) setRoute(r as Route);
         });
@@ -172,6 +177,7 @@ export function App(): ReactNode {
                     </button>
                     {state.updateReady && <button type="button" className="primary" onClick={() => void window.lawdie.installUpdate()}>Install update</button>}
                 </div>
+                <button type="button" className="link report-link" title="Tell Lawdie about a problem, with a picture of the window if you like." onClick={() => setReporting(true)}>Report a problem</button>
                 <div className="account">
                     <span className="avatar">{w.profile ? w.profile.name[0] : "L"}</span>
                     <div><strong className="small">{w.profile ? `${w.profile.name} · ${w.profile.timekeeper}` : "Personal workspace"}</strong><p className="muted tiny">{w.sync?.targets[0]?.accountEmail ?? (connected ? `Synced to ${destinationLabel(w.sync?.targets.map((t) => t.product) ?? [])}` : "Local • No account needed")}</p></div>
@@ -218,6 +224,7 @@ export function App(): ReactNode {
             {welcome && <Welcome state={state} onDone={finishWelcome} />}
             {!welcome && tour !== null && <Tour step={tour} onStep={setTour} onEnd={endTour} />}
             {whatsNew && !welcome && tour === null && <WhatsNew onDismiss={dismissWhatsNew} onOpen={setRoute} />}
+            {reporting && <ReportProblem screen={route} onClose={closeReport} onSent={() => { setReporting(false); notify("Thanks. Your report was sent, and we will look into it."); }} />}
         </div>
         </TourStepContext.Provider>
         </NoticeContext.Provider>

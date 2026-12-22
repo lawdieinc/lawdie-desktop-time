@@ -577,3 +577,20 @@ button.copy.copied .ico { color: var(--accent); }
 .pick-app.already { cursor: default; opacity: 0.6; }
 .pick-app-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pick-app input[type="checkbox"] { width: auto; flex: none; margin: 0; accent-color: var(--accent); }
+
+/* Report a problem (Report.tsx): the sheet, the snip bar and layer, and the mask the picture is taken under. */
+.sheet.report-problem { width: 560px; max-height: calc(100vh - 48px); overflow: auto; gap: 16px; }
+.sheet.report-problem textarea { min-height: 120px; }
+.snip-preview { max-height: 180px; width: 100%; object-fit: contain; border-radius: 8px; border: 1px solid var(--line); background: #fff; }
+.snip-bar-wrap { position: fixed; inset: 14px 0 auto; z-index: 60; display: flex; justify-content: center; pointer-events: none; }
+.snip-bar { pointer-events: auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 14px; max-width: calc(100vw - 32px); padding: 10px 16px; border-radius: 12px; background: #fff; font-size: 13px; box-shadow: 0 10px 28px rgba(43, 38, 33, 0.22); cursor: default; -webkit-app-region: no-drag; }
+.snip-layer { position: fixed; inset: 0; z-index: 60; cursor: crosshair; user-select: none; touch-action: none; -webkit-app-region: no-drag; }
+.snip-layer .snip-bar-top { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); }
+.snip-dim { position: absolute; inset: 0; background: rgba(43, 38, 33, 0.35); pointer-events: none; }
+.snip-box { position: absolute; border: 2px solid var(--accent); border-radius: 3px; box-shadow: 0 0 0 9999px rgba(43, 38, 33, 0.35); pointer-events: none; }
+html.snip-mask * { color: transparent !important; -webkit-text-fill-color: transparent !important; text-shadow: none !important; caret-color: transparent !important; }
+html.snip-mask *::placeholder { color: transparent !important; }
+html.snip-mask [data-snip-text] { background-color: rgb(214, 210, 204) !important; border-radius: 3px; }
+html.snip-mask img, html.snip-mask canvas, html.snip-mask video, html.snip-mask iframe { filter: brightness(0) invert(0.86) !important; }
+html.snip-mask svg text { fill: transparent !important; }
+.sidebar .report-link { margin: -4px 24px 14px; font-size: 12px; }

@@ -9,6 +9,7 @@ import type { RejectionInput } from "@shared/rejection";
 import type { Destination, Product } from "@shared/kiwi";
 import type { ManualInput } from "@shared/manual";
 import type { AppChoice } from "@shared/appExclusions";
+import type { ProblemReportInput } from "@shared/problemReport";
 
 /* The whole surface the window may touch. Nothing else from Node or Electron is exposed. */
 export const api = {
@@ -81,6 +82,10 @@ export const api = {
     /** A screenshot, full size, in the system's viewer. */
     openScreenshot: (name: string): Promise<void> => ipcRenderer.invoke("openScreenshot", name),
     showDataFolder: (): Promise<void> => ipcRenderer.invoke("showDataFolder"),
+    /** Report a problem: a picture of part of the window (CSS pixels) as a PNG data URL, or null. */
+    captureSnip: (rect: { x: number; y: number; width: number; height: number }): Promise<string | null> => ipcRenderer.invoke("captureSnip", rect),
+    /** Send a problem report to Lawdie. Resolves to a problem, or null. */
+    sendProblemReport: (input: ProblemReportInput): Promise<string | null> => ipcRenderer.invoke("sendProblemReport", input),
     openExternal: (url: string): Promise<void> => ipcRenderer.invoke("openExternal", url),
     /** Put text on the clipboard (a kept entry's narrative, a matter's number or name). */
     copyText: (text: string): Promise<void> => ipcRenderer.invoke("copyText", text),

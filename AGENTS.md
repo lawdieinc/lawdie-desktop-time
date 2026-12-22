@@ -857,3 +857,19 @@ Same day: 0.18.12's release build failed on two Add-to-entry tests whose sitting
 2026-12-16 (on main, not released): a row's description follows its sittings ("Matter description doesn't auto-update when sittings are removed or moved"). A row is not stored: it is whichever pending sittings are together now, and its description is on those sittings, so one written for ten stayed on the seven left and went with the three that moved. Each writing now records what it was for (`Cover` in model.ts: one id and how many sittings it was put on; `Draft.of` from `applyDrafts()`, `Activity.described` from `describeActivities()`; both optional, schema stays 3, a description from before is taken as whole). `draftOf()` says a row's draft is stale when it holds fewer of the draft's sittings than it was put on, or sittings carrying another draft; a stale draft is not the row's (`descriptionOf()`, `inboxOf()`/`stretchesOf()` give none, so it is not shown, searched or approved as written) and `draftRequest()` asks for the row again, beside the quarter-growth rule. No path that takes a sitting out of a row (move, dismiss, keep, retention) clears anything: the one check sees them all. `Matters` (main) listens to the store and runs a round `REDRAFT_AFTER_MS` after the last change when `staleRows()` differs from what it last asked. The person's own words are never dropped: they stay with the row holding at least half of their sittings, with `left` (the row says "N sittings are no longer in this row since you wrote this" and offers Redraft, which clears them); the few that moved do not take the words along. The row says "Updating description…" only with AI suggestions on and Kiwi connected; otherwise "Add a description". Tested in `model.test.ts` ("a row's description after its sittings change"). Seen through the harness.
 
 2026-12-16, pages are where they were left: a page's own choices (Time's range, Activity's tab, period, order, rows drawn and rows unfolded, Matters' range, open matter and archived toggle, Settings' tab) are held with `useKept` (src/renderer/src/ui.tsx) instead of `useState`, so they outlive the page for the life of the window. App.tsx records each route's scroll position as it scrolls and puts it back on return; the client rules page still opens from the top. A new page-level filter should use `useKept` with a name of its own.
+
+## Report a problem
+
+2026-12-22 (LAW-2192), after Kiwi's: the sidebar's "Report a problem" and the tray's "Report a problem…" (`--route report`) open
+`Report.tsx`: a kind (`PROBLEM_CATEGORIES`), what happened, and an optional picture. "Snip the window" goes as in Kiwi: a bar
+first (the person may open any screen; the draft waits), then Snip lays a layer to drag a box on, or "Whole window". The
+picture is taken by the main process (`captureSnip`, `webContents.capturePage`, zoom-corrected, PNG under `SNIP_MAX_BYTES`)
+while `html.snip-mask` (styles.css) makes all text transparent, paints each element holding text as a grey bar
+(`data-snip-text`, set for the capture and removed after) and flattens images, canvases and video to grey: layout,
+colour and icons only. The main process sends (`sendProblemReport`; the window never talks to the network) what the
+person wrote, the picture, the version, platform, OS release, screen and the Kiwi account email when connected
+(`problemPayload()`, tested in `problemReport.test.ts`) to the problem-reports Lambda (`PROBLEM_REPORT_URL`), which emails
+it to abhinav@lawdie.ai from reports@reports.lawdie.co (SES, us-east-1) with the picture attached and Reply-To set to the
+account. The Lambda is `infra/problem-reports/` (`handler.py`, tests in `test_handler.py`, `deploy.sh` creates or updates
+it: role limited to that SES identity, 365-day log group, Vanta tags, two at a time at most, a public function URL; the
+recipient is fixed in the function, never taken from the request).

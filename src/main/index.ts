@@ -7,7 +7,7 @@ import { featuresOn } from "@shared/errorReport";
 import { appendFileSync, existsSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
-import { homedir, hostname } from "node:os";
+import { homedir, hostname, release as osRelease } from "node:os";
 import { app, autoUpdater as nativeUpdater, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, net, Notification, protocol, shell, systemPreferences, Tray } from "electron";
 import { electronApp, is, optimizer } from "@electron-toolkit/utils";
 import { isDestination, KiwiClient, PRODUCTS, type Destination, type Product } from "@shared/kiwi";
@@ -31,6 +31,7 @@ import { demoNow } from "@shared/demo";
 import { APPROVE_MAX_ROWS, approveRows, keepAdmin, keepOrMerge, type ApproveReport } from "@shared/keep";
 import type { AppState } from "@shared/state";
 import { entriesCsv } from "@shared/export";
+import { PROBLEM_REPORT_URL, SNIP_MAX_BYTES, problemPayload } from "@shared/problemReport";
 import { Capture } from "./capture";
 import { launchedAtLogin, openAtLogin, setOpenAtLogin } from "./login";
 import { Matters, SUGGEST_ON_OPEN_MS } from "./matters";
@@ -162,6 +163,7 @@ function buildTray(store: Store, capture: Capture, updater: Updater): void {
             { type: "separator" },
             { label: "Open Time Capture", click: () => showWindow(store) },
             { label: "What's new", click: () => showRoute(store, "whatsnew") },
+            { label: "Report a problem…", click: () => showRoute(store, "report") },
             { label: "Quit", click: () => { quitting = true; app.quit(); } },
         ]);
         tray?.setContextMenu(menu);
@@ -348,6 +350,34 @@ app.whenReady().then(() => {
     });
     ipcMain.handle("openScreenshot", (_e, name: string) => { const file = shots.file(String(name)); if (file) void shell.openPath(file); });
     ipcMain.handle("showDataFolder", () => shell.showItemInFolder(workspacePath));
+    // Report a problem (src/shared/problemReport.ts): a picture of part of the window, taken while the window has its
+    // text and pictures hidden (Report.tsx), and the report sent to the problem-reports Lambda. Resolves to a problem, or null.
+    ipcMain.handle("captureSnip", async (e, rect: unknown) => {
+        const r = rect as { x?: unknown; y?: unknown; width?: unknown; height?: unknown } | null;
+        if (!r || ![r.x, r.y, r.width, r.height].every((n) => typeof n === "number" && Number.isFinite(n))) return null;
+        // The window's CSS pixels are zoomed by Settings' text size; capturePage takes the window's own.
+        const zoom = e.sender.getZoomFactor();
+        const shot = await e.sender.capturePage({ x: Math.round((r.x as number) * zoom), y: Math.round((r.y as number) * zoom), width: Math.max(1, Math.round((r.width as number) * zoom)), height: Math.max(1, Math.round((r.height as number) * zoom)) });
+        const { width, height } = shot.getSize();
+        let fit = Math.min(1, 1600 / width, 1600 / height);
+        for (let i = 0; i < 6; i++, fit *= 0.7) {
+            const png = (fit < 1 ? shot.resize({ width: Math.round(width * fit), height: Math.round(height * fit) }) : shot).toPNG();
+            if (png.length <= SNIP_MAX_BYTES) return "data:image/png;base64," + png.toString("base64");
+        }
+        return null;
+    });
+    ipcMain.handle("sendProblemReport", async (_e, input: unknown): Promise<string | null> => {
+        const payload = problemPayload(input, { version: app.getVersion(), platform: process.platform, os: osRelease(), account: store.workspace.sync?.targets.find((t) => t.accountEmail)?.accountEmail ?? null });
+        if (!payload) return "The report could not be sent: describe the problem in a few words (at most 4,000 characters).";
+        try {
+            const res = await net.fetch(PROBLEM_REPORT_URL, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload), signal: AbortSignal.timeout(20_000) });
+            if (res.ok) return null;
+            report("problemReport", new Error(`Problem report refused: HTTP ${res.status}`));
+            return "The report could not be sent. Please try again in a moment.";
+        } catch {
+            return "The report could not be sent: check your internet connection and try again.";
+        }
+    });
     ipcMain.handle("openExternal", (_e, url: string) => { if (/^https?:\/\//.test(url)) void shell.openExternal(url); });
     // Copy: an entry's narrative or a matter's number, to paste into the firm's time system. Text only, capped.
     ipcMain.handle("copyText", (_e, text: unknown) => { if (typeof text === "string" && text.length <= 20_000) clipboard.writeText(text); });
