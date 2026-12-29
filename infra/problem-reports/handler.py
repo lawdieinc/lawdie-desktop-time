@@ -15,6 +15,7 @@ import binascii
 import json
 import os
 import re
+import time
 from email.message import EmailMessage
 
 import boto3
@@ -30,6 +31,11 @@ CONTEXT_KEYS = ("version", "platform", "os", "screen", "account")
 EMAIL = re.compile(r"^[^@\s<>,;\"]+@[^@\s<>,;\"]+\.[A-Za-z]{2,}$")
 PNG_DATA_URL = "data:image/png;base64,"
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
+# The URL is public (the app has no credentials), so sending is capped. The count lives in this
+# container; deploy.sh allows two containers, and a flood keeps them warm, so it stops at about
+# twice this an hour.
+HOURLY_MAX = 20
+_sent = []
 
 ses = boto3.client("sesv2")
 
@@ -109,6 +115,11 @@ def handler(event, _context):
     report, error = parse(event)
     if error:
         return reply(400, {"error": error})
+    now = time.monotonic()
+    _sent[:] = [t for t in _sent if now - t < 3600]
+    if len(_sent) >= HOURLY_MAX:
+        return reply(429, {"error": "Too many reports right now. Try again in an hour."})
+    _sent.append(now)
     message = build_email(report)
     ses.send_email(
         FromEmailAddress=REPORT_FROM,

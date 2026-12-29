@@ -872,4 +872,5 @@ person wrote, the picture, the version, platform, OS release, screen and the Kiw
 it to abhinav@lawdie.ai from reports@reports.lawdie.co (SES, us-east-1) with the picture attached and Reply-To set to the
 account. The Lambda is `infra/problem-reports/` (`handler.py`, tests in `test_handler.py`, `deploy.sh` creates or updates
 it: role limited to that SES identity, 365-day log group, Vanta tags, two at a time at most, a public function URL; the
-recipient is fixed in the function, never taken from the request).
+recipient is fixed in the function, never taken from the request; at most `HOURLY_MAX` (20) reports an hour per container,
+then 429).

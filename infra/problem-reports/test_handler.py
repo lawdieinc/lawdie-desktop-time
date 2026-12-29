@@ -34,6 +34,25 @@ def call(body, method="POST"):
 
 
 class Handler(unittest.TestCase):
+    def setUp(self):
+        handler._sent.clear()
+
+    def test_stops_sending_past_the_hourly_limit(self):
+        report = {"category": "bug", "description": "again"}
+        with mock.patch.object(handler.time, "monotonic", return_value=1000.0):
+            for _ in range(handler.HOURLY_MAX):
+                self.assertEqual(call(report)[0]["statusCode"], 201)
+            result, sent = call(report)
+        self.assertEqual(result["statusCode"], 429)
+        self.assertIsNone(sent)
+        with mock.patch.object(handler.time, "monotonic", return_value=1000.0 + 3601):
+            self.assertEqual(call(report)[0]["statusCode"], 201)
+
+    def test_refused_reports_do_not_count_toward_the_limit(self):
+        for _ in range(handler.HOURLY_MAX + 5):
+            self.assertEqual(call({"category": "nope", "description": "x"})[0]["statusCode"], 400)
+        self.assertEqual(call({"category": "bug", "description": "real"})[0]["statusCode"], 201)
+
     def test_sends_report_with_snip_to_fixed_recipient(self):
         result, sent = call({
             "category": "bug",
