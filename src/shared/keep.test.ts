@@ -53,6 +53,25 @@ describe("the Keep sheet's state", () => {
         expect(p.project?.id).toBe("p-acme");
     });
 
+    it("shows a cleared time box as a missing time, on captured and imported rows alike", () => {
+        // Honeybadger 136960696: clearing a time box threw "Invalid time value" while the sheet rendered.
+        const captured = drafted();
+        const imported = drafted();
+        ensureFeed(imported, accountOf("https://lawdie.co/kiwi-api", "user-1"));
+        imported.activities = [act("i1", 0, 20, { app: "Chrome", ownerID: "import:browser", origin: "browser", originRef: "seg-1", originAccount: imported.feed!.account, sourceKind: "browser", endedBy: "imported", matter: "Acme lease", matterBy: "ai" })];
+        for (const [w, ids] of [[captured, ["a1", "a2"]], [imported, ["i1"]]] as const) {
+            const r = rowOf(w, [...ids]);
+            const start = keepStart(w, r.stretch, r.sittings, r.matter, "");
+            for (const cleared of [{ startText: "" }, { endText: "" }, { startText: "", endText: "" }]) {
+                const p = keepPreview(w, r.stretch, r.sittings, { ...start, ...cleared }, start.single);
+                expect(p).toMatchObject({ missingTime: true, span: null, preview: null, previewSeconds: 0 });
+                expect(p.input).not.toHaveProperty("startedAt");
+                expect(p.input).not.toHaveProperty("endedAt");
+                expect(p.input).not.toHaveProperty("hours");
+            }
+        }
+    });
+
     it("keeps the hours a person types, with no client rules, whatever the captured time", () => {
         // 2026-11-18: "I'd rather override the 0.1 and put in what I want to bill rather than do time math."
         const w = drafted();

@@ -138,7 +138,8 @@ export function keepPreview(w: Workspace, stretch: Stretch, sittings: readonly A
     const missingTime = !s.startText || !s.endText;
     const spans: Interval[] = sittings.flatMap(intervals);
     const imported = sittings.some((a) => a.origin);
-    const span: Span | null = imported ? (() => { const kept = clipSittings(spans, start, end); return kept.length ? { startedAt: kept[0].startedAt, endedAt: kept[kept.length - 1].endedAt, sittings: kept } : null; })() : stretchSpan(spans, start, end);
+    // With a time box cleared there are no bounds, so no span and no times to send.
+    const span: Span | null = missingTime ? null : imported ? (() => { const kept = clipSittings(spans, start, end); return kept.length ? { startedAt: kept[0].startedAt, endedAt: kept[kept.length - 1].endedAt, sittings: kept } : null; })() : stretchSpan(spans, start, end);
     const idleList = sittings.flatMap((a) => a.idle ?? []);
     const idle = span ? idleList.reduce((n, i) => n + intervals(span).reduce((m, x) => m + Math.max(0, Math.min(Date.parse(i.endedAt), Date.parse(x.endedAt)) - Math.max(Date.parse(i.startedAt), Date.parse(x.startedAt))) / 1000, 0), 0) : 0;
     const left = span && s.leaveOutIdle && idle > 0 ? subtractIntervals(intervals(span), idleList) : null;
@@ -153,7 +154,7 @@ export function keepPreview(w: Workspace, stretch: Stretch, sittings: readonly A
     const sameDay = sameDayOf(w, project?.id ?? null, day);
     const check: CheckContext = { ...rc, sameDay, splitCount: plan.length, suggestion: single?.description ?? null };
     const drafted = asDrafted ? ((stretch.draft?.source ?? "capture") as DraftSource) : undefined;
-    const input: KeepInput = { description: s.description, projectID: null, matter: s.matter.trim() || null, billable: s.billable, ...(drafted ? { drafted } : {}), ...(changed ? { startedAt: new Date(start).toISOString(), endedAt: new Date(end).toISOString() } : {}), ...(s.leaveOutIdle && idle > 0 ? { leaveOutIdle: true } : {}), ...(missingTime || !preview ? {} : { hours }), ...(rc.book ? { ...s.codes, hourlyRate } : {}) };
+    const input: KeepInput = { description: s.description, projectID: null, matter: s.matter.trim() || null, billable: s.billable, ...(drafted ? { drafted } : {}), ...(changed && !missingTime ? { startedAt: new Date(start).toISOString(), endedAt: new Date(end).toISOString() } : {}), ...(s.leaveOutIdle && idle > 0 ? { leaveOutIdle: true } : {}), ...(missingTime || !preview ? {} : { hours }), ...(rc.book ? { ...s.codes, hourlyRate } : {}) };
     return { project, rc, day, start, end, changed, missingTime, imported, span, idle, left, preview, previewSeconds, hours, hourlyRate, plan, draft, sameDay, check, findings: checkEntry(draft, check), asDrafted, ...(drafted ? { drafted } : {}), input };
 }
 
