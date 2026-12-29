@@ -1665,7 +1665,7 @@ function KeepSheet({ w, stretch, matter: suggested, initialDescription, projects
     const [problem, setProblem] = useState<string | null>(null);
     const [leaveOutIdle, setLeaveOutIdle] = useState(opening.leaveOutIdle);
     // A cleared time box is "" (the browser's time input): `missingTime` says so, rather than show 0s.
-    const { rc, missingTime, imported, span, idle, left, preview, previewSeconds, hours, plan, draft, sameDay, check, asDrafted, input, start, end, changed } = keepPreview(w, stretch, sittings, { matter, description, billable, startText, endText, leaveOutIdle, hoursSet, codes, rate }, single);
+    const { rc, missingTime, imported, span, idle, left, alreadyKept, preview, previewSeconds, hours, plan, draft, sameDay, check, asDrafted, input, start, end, changed } = keepPreview(w, stretch, sittings, { matter, description, billable, startText, endText, leaveOutIdle, hoursSet, codes, rate }, single);
     // The entry kept the same day on this matter that Approve merges this time into (keepOrMerge), if any.
     const mergeInto = sample ? null : sameDayEntry(w, stretch.activityIDs, matter.trim() || null);
     const onFix = (fix: Fix): void => {
@@ -1721,7 +1721,7 @@ function KeepSheet({ w, stretch, matter: suggested, initialDescription, projects
         }
         // Merging into a kept entry needs no description: left empty, the entry keeps its own.
         if (!description.trim() && !foldTarget && !mergeInto) { setProblem("Add a description."); return; }
-        if (!preview) { setProblem(span ? "All of this time was idle. Dismiss it instead." : "No captured time falls between those times."); return; }
+        if (!preview) { setProblem(alreadyKept > 0 ? "All of this time is already kept. Dismiss it instead." : span ? "All of this time was idle. Dismiss it instead." : "No captured time falls between those times."); return; }
         // Folded into the day's email entry: the sittings join that entry, which takes the summed hours.
         // Time on a matter that already has an entry kept that day merges into it (keepOrMerge in the main process); the toast says so.
         const joins = foldTarget ? null : mergeInto;
@@ -1759,9 +1759,10 @@ function KeepSheet({ w, stretch, matter: suggested, initialDescription, projects
                             <label className="row gap check" title="Bill this time to the client."><input type="checkbox" checked={billable} title="Bill this time to the client." onChange={(e) => setBillable(e.target.checked)} /> Billable</label>
                         </div>
                         {idle >= 60 && <label className="row gap check" title="Keep this time without the stretches that had no mouse or keyboard input."><input type="checkbox" checked={leaveOutIdle} title="Keep this time without the stretches that had no mouse or keyboard input." onChange={(e) => setLeaveOutIdle(e.target.checked)} /> Leave out {duration(idle)} idle (no mouse or keyboard for {IDLE_FLAG_SECONDS / 60} minutes or more)</label>}
+                        {alreadyKept > 0 && preview && <p className="small">{duration(alreadyKept)} of this is already in time you kept or under the running timer. It is left out; the rest is kept.</p>}
                         <RulesCheck draft={draft} c={check} onFix={onFix} />
-                        {(stretch.sittings > 1 || (left?.length ?? 0) > 1) && !rc.book && <Sittings items={intervals(preview ?? { startedAt: stretch.startedAt, endedAt: stretch.endedAt })} />}
-                        {!rc.book && <p className="muted tiny">{stretch.sittings > 1 ? "Only the sittings count; narrowing the times trims them, and time in other apps between them stays free to keep on its own." : imported ? "Imported time stays within the captured intervals. Any portion you leave out is treated as reviewed." : "Change the times if the work ran longer than what was captured."} If this overlaps tracked time, dismiss the activity instead.</p>}
+                        {(stretch.sittings > 1 || (left?.length ?? 0) > 1 || alreadyKept > 0) && !rc.book && <Sittings items={intervals(preview ?? { startedAt: stretch.startedAt, endedAt: stretch.endedAt })} />}
+                        {!rc.book && <p className="muted tiny">{stretch.sittings > 1 ? "Only the sittings count; narrowing the times trims them, and time in other apps between them stays free to keep on its own." : imported ? "Imported time stays within the captured intervals. Any portion you leave out is treated as reviewed." : "Change the times if the work ran longer than what was captured."}</p>}
                         {problem && <p className="danger small">{problem}</p>}
                         {missingTime && <p className="danger small">Enter a {!startText ? "start" : "end"} time.</p>}
                         <div className="row between">

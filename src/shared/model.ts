@@ -703,6 +703,8 @@ export type KeepInput = {
     sittings?: Interval[];
     /** Leave the flagged idle time out of the entry. */
     leaveOutIdle?: boolean;
+    /** Leave out the time other entries or the running timer already hold, and keep the rest. */
+    leaveOutKept?: boolean;
     /** Billing details the client's rules ask for (see TimeEntry). */
     hours?: number;
     taskCode?: string;
@@ -719,6 +721,12 @@ export function subtractIntervals(list: Interval[], out: Interval[]): Interval[]
         pieces = pieces.flatMap((p) => (oe <= p.start || os >= p.end ? [p] : [{ start: p.start, end: os }, { start: oe, end: p.end }].filter((x) => x.end > x.start)));
     }
     return pieces.map((p) => ({ startedAt: iso(p.start), endedAt: iso(p.end) }));
+}
+
+/** The time between `from` and `to` that other entries and the running timer already hold: what `overlaps` refuses. */
+export function keptTime(w: Workspace, from: number, to: number): Interval[] {
+    const held = w.entries.flatMap((e) => intervals(e)).filter((i) => ms(i.startedAt) < to && ms(i.endedAt) > from);
+    return w.timer !== null && ms(w.timer.startedAt) < to ? [...held, { startedAt: w.timer.startedAt, endedAt: iso(to) }] : held;
 }
 
 /** Seconds of flagged idle time among activities, inside [start, end] when given. */
@@ -834,6 +842,11 @@ export function keepStretch(w: Workspace, activityIDs: string[], input: KeepInpu
             span = { startedAt: left[0].startedAt, endedAt: left[left.length - 1].endedAt, ...(left.length > 1 ? { sittings: left } : {}) };
             idleLeftOut = before - seconds(span as TimeEntry);
         }
+    }
+    if (input.leaveOutKept) {
+        const free = subtractIntervals(intervals(span), keptTime(w, ms(span.startedAt), ms(span.endedAt)));
+        if (!free.length) throw new WorkspaceError("All of this time is already kept. Dismiss it instead.");
+        span = { startedAt: free[0].startedAt, endedAt: free[free.length - 1].endedAt, ...(free.length > 1 ? { sittings: free } : {}) };
     }
     if (input.sittings) {
         const kept = intersectIntervals(intervals(span), input.sittings);

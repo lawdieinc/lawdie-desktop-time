@@ -4,7 +4,7 @@
  * exactly what the sheet would keep with nothing changed. So the two cannot drift apart. Pure: no
  * Electron, no React. Approve runs in the main process on the live workspace; the window sends only ids.
  */
-import { WorkspaceError, DRAFT_MAX, clipSittings, descriptionOf, foldInto, intervals, isPersonal, keepStretch, keptMatch, sameDayEntry, overlaps, reviewedActivities, stretchSpan, subtractIntervals, type Activity, type DraftSource, type Interval, type KeepInput, type Project, type Stretch, type TimeEntry, type Workspace } from "./model";
+import { WorkspaceError, DRAFT_MAX, clipSittings, descriptionOf, foldInto, intervals, isPersonal, keepStretch, keptMatch, keptTime, sameDayEntry, reviewedActivities, stretchSpan, subtractIntervals, type Activity, type DraftSource, type Interval, type KeepInput, type Project, type Stretch, type TimeEntry, type Workspace } from "./model";
 import { contextOf } from "./invoice";
 import { checkEntry, rulebookFor, splitPlan, type CheckContext, type EntryDraft, type Finding, type PlanLine } from "./rules";
 import { keepBounds, timeValue } from "./format";
@@ -109,7 +109,9 @@ export type KeepPreview = {
     idle: number;
     /** The span with the idle time out, when it is left out and there is more than one piece. */
     left: Interval[] | null;
-    /** What would be kept: the span, less the idle time when it is left out. Null when nothing is left. */
+    /** Seconds of the span (idle time out, when it is left out) that other entries or the running timer already hold; they are left out. */
+    alreadyKept: number;
+    /** What would be kept: the span, less the idle time when it is left out and the time already kept. Null when nothing is left. */
     preview: Span | null;
     previewSeconds: number;
     hours: number;
@@ -143,8 +145,15 @@ export function keepPreview(w: Workspace, stretch: Stretch, sittings: readonly A
     const idleList = sittings.flatMap((a) => a.idle ?? []);
     const idle = span ? idleList.reduce((n, i) => n + intervals(span).reduce((m, x) => m + Math.max(0, Math.min(Date.parse(i.endedAt), Date.parse(x.endedAt)) - Math.max(Date.parse(i.startedAt), Date.parse(x.startedAt))) / 1000, 0), 0) : 0;
     const left = span && s.leaveOutIdle && idle > 0 ? subtractIntervals(intervals(span), idleList) : null;
-    const preview: Span | null = left ? (left.length ? { startedAt: left[0].startedAt, endedAt: left[left.length - 1].endedAt, sittings: left } : null) : span;
-    const previewSeconds = preview ? intervals(preview).reduce((n, i) => n + (Date.parse(i.endedAt) - Date.parse(i.startedAt)) / 1000, 0) : 0;
+    const active: Span | null = left ? (left.length ? { startedAt: left[0].startedAt, endedAt: left[left.length - 1].endedAt, sittings: left } : null) : span;
+    const secondsOf = (x: Span | null): number => (x ? intervals(x).reduce((n, i) => n + (Date.parse(i.endedAt) - Date.parse(i.startedAt)) / 1000, 0) : 0);
+    // Time other entries or the running timer hold cannot be kept twice: it is left out, and the rest is kept (keepStretch, `leaveOutKept`).
+    const held = active ? keptTime(w, Date.parse(active.startedAt), Date.parse(active.endedAt)) : [];
+    const free = active && held.length ? subtractIntervals(intervals(active), held) : null;
+    const trimmed: Span | null = free ? (free.length ? { startedAt: free[0].startedAt, endedAt: free[free.length - 1].endedAt, sittings: free } : null) : active;
+    const alreadyKept = secondsOf(active) - secondsOf(trimmed);
+    const preview = alreadyKept > 0 ? trimmed : active;
+    const previewSeconds = secondsOf(preview);
     // The billing mode's increment, or the client's own when its rules name one.
     const increment = incrementFor(w.preferences, rc.book);
     const hours = s.hoursSet ?? billedHours(previewSeconds, increment);
@@ -154,8 +163,8 @@ export function keepPreview(w: Workspace, stretch: Stretch, sittings: readonly A
     const sameDay = sameDayOf(w, project?.id ?? null, day);
     const check: CheckContext = { ...rc, sameDay, splitCount: plan.length, suggestion: single?.description ?? null };
     const drafted = asDrafted ? ((stretch.draft?.source ?? "capture") as DraftSource) : undefined;
-    const input: KeepInput = { description: s.description, projectID: null, matter: s.matter.trim() || null, billable: s.billable, ...(drafted ? { drafted } : {}), ...(changed && !missingTime ? { startedAt: new Date(start).toISOString(), endedAt: new Date(end).toISOString() } : {}), ...(s.leaveOutIdle && idle > 0 ? { leaveOutIdle: true } : {}), ...(missingTime || !preview ? {} : { hours }), ...(rc.book ? { ...s.codes, hourlyRate } : {}) };
-    return { project, rc, day, start, end, changed, missingTime, imported, span, idle, left, preview, previewSeconds, hours, hourlyRate, plan, draft, sameDay, check, findings: checkEntry(draft, check), asDrafted, ...(drafted ? { drafted } : {}), input };
+    const input: KeepInput = { description: s.description, projectID: null, matter: s.matter.trim() || null, billable: s.billable, ...(drafted ? { drafted } : {}), ...(changed && !missingTime ? { startedAt: new Date(start).toISOString(), endedAt: new Date(end).toISOString() } : {}), ...(s.leaveOutIdle && idle > 0 ? { leaveOutIdle: true } : {}), ...(alreadyKept > 0 ? { leaveOutKept: true } : {}), ...(missingTime || !preview ? {} : { hours }), ...(rc.book ? { ...s.codes, hourlyRate } : {}) };
+    return { project, rc, day, start, end, changed, missingTime, imported, span, idle, left, alreadyKept, preview, previewSeconds, hours, hourlyRate, plan, draft, sameDay, check, findings: checkEntry(draft, check), asDrafted, ...(drafted ? { drafted } : {}), input };
 }
 
 // ---------------------------------------------------------------------------
@@ -188,7 +197,7 @@ export const APPROVE_MESSAGES = {
     importedOverlap: "Some of this imported time is covered by other time; the sheet keeps what remains.",
     kiwiMatters: "This time belongs to more than one Kiwi matter; choose one in the sheet.",
     noTime: "No captured time is left in this row.",
-    overlap: "Part of this time is already kept, or the timer is running.",
+    overlap: "Part of this time is already kept, or the timer is running; the sheet keeps what remains.",
 } as const;
 
 /** The verdict on one row, against the workspace as it is now. `sittings` are the row's activities; `matter` its matter (null for a stretch on none). */
@@ -216,7 +225,7 @@ export function approveCheck(w: Workspace, stretch: Stretch, sittings: readonly 
     const p = keepPreview(w, stretch, sittings, start, start.single);
     if (!p.preview || !p.input.description.trim()) return no("no-time", APPROVE_MESSAGES.noTime);
     if (p.findings.length) return no("rules", `${possessive(p.rc.book?.client ?? "The client")} rules flag this entry: ${p.findings[0].message}`, true);
-    if (intervals(p.preview).some((i) => overlaps(w, Date.parse(i.startedAt), Date.parse(i.endedAt)))) return no("overlap", APPROVE_MESSAGES.overlap, true);
+    if (p.alreadyKept > 0) return no("overlap", APPROVE_MESSAGES.overlap, true);
     return { ok: true, input: p.input, hours: p.hours, label: p.input.description.trim() };
 }
 
@@ -272,6 +281,8 @@ export function keepAdmin(w: Workspace, activityIDs: string[], now: number): { e
     if (!row) throw new WorkspaceError(APPROVE_MESSAGES.changed);
     const start = { ...keepStart(w, row.stretch, row.sittings, null, row.stretch.name), matter: "", billable: false, codes: {}, rate: null };
     const p = keepPreview(w, row.stretch, row.sittings, start, null);
+    // The row's button keeps the whole row or nothing; the sheet keeps what remains of a row that overlaps.
+    if (p.alreadyKept > 0) throw new WorkspaceError("This time overlaps another entry or the running timer. Use Edit… to keep what remains.");
     if (!p.preview) throw new WorkspaceError(APPROVE_MESSAGES.noTime);
     const { taskCode: _t, activityCode: _a, ...input } = p.input;
     const entry = keepStretch(w, row.stretch.activityIDs, { ...input, description: input.description.trim() || row.stretch.name, matter: null, projectID: null, billable: false, hourlyRate: 0, admin: true }, now);

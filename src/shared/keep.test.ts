@@ -72,6 +72,33 @@ describe("the Keep sheet's state", () => {
         }
     });
 
+    it("keeps what is left of a row when part of its time is already kept or under the running timer", () => {
+        // 2026-12-29: a row whose time overlapped kept time could not be approved from the sheet at all.
+        const w = drafted();
+        w.entries.push(kept("e1", 10, 15));
+        w.timer = { description: "", projectID: null, startedAt: at(55), lastHeartbeat: at(58), billable: true, hourlyRate: 0 };
+        expect(refusal(verdict(w, ["a1", "a2"]))).toMatchObject({ reason: "overlap", opensSheet: true });
+        const r = rowOf(w, ["a1", "a2"]);
+        const start = keepStart(w, r.stretch, r.sittings, r.matter, "");
+        const p = keepPreview(w, r.stretch, r.sittings, start, start.single);
+        // 30 captured minutes, less 5 already kept and 5 under the timer.
+        expect(p).toMatchObject({ alreadyKept: 600, previewSeconds: 1200 });
+        expect(p.input).toMatchObject({ leaveOutKept: true, hours: 0.4 });
+        const { entry } = keepOrMerge(w, r.stretch.activityIDs, p.input, NOW);
+        expect(entry.sittings).toEqual([{ startedAt: at(0), endedAt: at(10) }, { startedAt: at(15), endedAt: at(20) }, { startedAt: at(50), endedAt: at(55) }]);
+        expect(entry.hours).toBe(0.4);
+    });
+
+    it("says so when all of a row's time is already kept", () => {
+        const w = drafted();
+        w.entries.push(kept("e1", 0, 60));
+        const r = rowOf(w, ["a1", "a2"]);
+        const start = keepStart(w, r.stretch, r.sittings, r.matter, "");
+        const p = keepPreview(w, r.stretch, r.sittings, start, start.single);
+        expect(p).toMatchObject({ preview: null, alreadyKept: 1800 });
+        expect(() => keepStretch(w, r.stretch.activityIDs, { ...p.input, leaveOutKept: true }, NOW)).toThrow("already kept");
+    });
+
     it("keeps the hours a person types, with no client rules, whatever the captured time", () => {
         // 2026-11-18: "I'd rather override the 0.1 and put in what I want to bill rather than do time math."
         const w = drafted();
