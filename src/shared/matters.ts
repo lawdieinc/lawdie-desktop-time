@@ -274,7 +274,8 @@ export function inboxOf(activities: readonly Activity[]): { groups: MatterGroup[
         const key = a.mergeKey ? `merge:${a.mergeKey}\n${localDayOf(a.startedAt)}` : `${localDayOf(a.startedAt)}\n${isPersonal(a.matter) ? "personal" : kiwiID ? `kiwi:${kiwiID}` : a.projectID ? `local:${a.projectID}` : a.matter.toLowerCase()}`;
         let g = byKey.get(key);
         if (!g) {
-            g = { id: `${a.id}:matter`, matter: a.matter, projectID: a.projectID, kiwiProjectID: kiwiID, activityIDs: [], startedAt: a.startedAt, endedAt: a.endedAt, seconds: 0, sittings: 0, apps: [], documents: [], draft: null };
+            // The row's id is its day and matter, not its first sitting: dismissing or moving that sitting leaves the row open and ticked.
+            g = { id: `${key}:matter`, matter: a.matter, projectID: a.projectID, kiwiProjectID: kiwiID, activityIDs: [], startedAt: a.startedAt, endedAt: a.endedAt, seconds: 0, sittings: 0, apps: [], documents: [], draft: null };
             byKey.set(key, g);
         }
         if (a.triggers?.length) triggeredKeys.add(g.id);

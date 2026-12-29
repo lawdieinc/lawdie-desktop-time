@@ -1,7 +1,8 @@
 /* Kept time as a CSV a person can open in Excel or hand to billing: one row per kept entry,
    project, date, hours, description. Pure; model.test.ts covers it. */
 
-import { seconds, type Workspace } from "./model";
+import { entryHours } from "./billingMode";
+import type { Workspace } from "./model";
 
 const localDate = (iso: string): string => {
     const d = new Date(iso);
@@ -14,7 +15,7 @@ export function csvField(value: string): string {
     return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 }
 
-/** The given kept entries (all of them when no ids), oldest first. Hours to two places; a stretch counts only its sittings. */
+/** The given kept entries (all of them when no ids), oldest first. Hours as the entry was kept and as every screen shows them (`entryHours`), to two places. */
 export function entriesCsv(w: Workspace, ids?: string[]): string {
     const wanted = ids ? new Set(ids) : null;
     const rows = w.entries
@@ -24,7 +25,7 @@ export function entriesCsv(w: Workspace, ids?: string[]): string {
         .map((e) => [
             w.projects.find((p) => p.id === e.projectID)?.name ?? "",
             localDate(e.startedAt),
-            (seconds(e) / 3600).toFixed(2),
+            entryHours(e).toFixed(2),
             e.description,
         ].map(csvField).join(","));
     return ["Project,Date,Hours,Description", ...rows].join("\r\n") + "\r\n";

@@ -144,9 +144,10 @@ export function placeMeetings(w: Workspace, now: number): number {
     for (const m of [...s.list].sort((a, b) => ms(a.start) - ms(b.start))) {
         const start = ms(m.start), end = ms(m.end);
         if (m.placed || end > now - PLACE_AFTER_MS || end <= ms(s.since)) continue;
-        // A call still going on through the meeting decides it when it closes.
+        // The segment in progress through the meeting (a call, or any window left in front) decides it when it closes:
+        // this computer's time wins, and it is not in `computer` until then.
         const cur = w.currentActivity;
-        if (cur && callApp(cur.ownerID) && ms(cur.startedAt) < end && ms(cur.endedAt) > start) continue;
+        if (cur && ms(cur.startedAt) < end && ms(cur.endedAt) > start) continue;
         const calls = computer.filter((a) => callApp(a.ownerID) && (() => { const o = overlapMs(intervalsOf(a), start, end); return o >= CALL_OVERLAP_MS || (o > 0 && o >= (ms(a.endedAt) - ms(a.startedAt)) / 2); })());
         if (calls.length) {
             for (const a of calls) if (a.disposition === "pending" && !a.meeting) a.meeting = refOf(m, self);
@@ -155,7 +156,9 @@ export function placeMeetings(w: Workspace, now: number): number {
         }
         m.placed = true;
         if (!othersOn(m, self).length) continue;
-        const occupied = [...computer.flatMap(intervalsOf), ...w.entries.flatMap((e) => (e.sittings?.length ? e.sittings : [e])), ...w.activities.filter((a) => a.origin && a.disposition === "kept").flatMap(intervalsOf)];
+        const occupied = [...computer.flatMap(intervalsOf), ...w.entries.flatMap((e) => (e.sittings?.length ? e.sittings : [e])), ...w.activities.filter((a) => a.origin && a.disposition === "kept").flatMap(intervalsOf),
+            // A running timer is this computer's time too.
+            ...(w.timer ? [{ startedAt: w.timer.startedAt, endedAt: new Date(now).toISOString() }] : [])];
         const left = subtractIntervals([{ startedAt: m.start, endedAt: m.end }], occupied).filter((i) => ms(i.endedAt) - ms(i.startedAt) >= 1000);
         if (left.reduce((n, i) => n + ms(i.endedAt) - ms(i.startedAt), 0) < CALENDAR_ROW_MIN_MS) continue;
         w.activities.push({

@@ -71,6 +71,8 @@ export function editActivityTime(w: Workspace, id: string, startedAt: string, en
     const { start, end } = bounds(w, startedAt, endedAt, now);
     a.startedAt = new Date(start).toISOString();
     a.endedAt = new Date(end).toISOString();
+    // The person's times are the sitting's time now: the pieces it was captured in no longer describe it.
+    delete a.sittings;
     if (!isManual(a)) a.timeEdited = true;
     if (a.idle) {
         const idle = a.idle.map((i) => ({ startedAt: new Date(Math.max(Date.parse(i.startedAt), start)).toISOString(), endedAt: new Date(Math.min(Date.parse(i.endedAt), end)).toISOString() })).filter((i) => i.endedAt > i.startedAt);

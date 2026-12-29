@@ -1110,7 +1110,8 @@ describe("CSV export of kept time", () => {
         expect(lines[1]).toBe(`,${date},1.50,'=HYPERLINK(1)`);
         expect(lines[2]).toMatch(/^"Smith, J v Acme",\d{4}-\d{2}-\d{2},0\.50,"Reviewed ""draft"" lease"$/);
         expect(lines).toHaveLength(3);
-        expect(entriesCsv(w, ["c"]).trimEnd().split("\r\n")[1]).toBe(`,${date},0.33,Stretch`);
+        // Twenty minutes of sittings, billed in tenths like every screen shows it.
+        expect(entriesCsv(w, ["c"]).trimEnd().split("\r\n")[1]).toBe(`,${date},0.40,Stretch`);
         expect(csvField("-2 hours, revised")).toBe(`"'-2 hours, revised"`);
     });
 });

@@ -4,7 +4,7 @@
  * exactly what the sheet would keep with nothing changed. So the two cannot drift apart. Pure: no
  * Electron, no React. Approve runs in the main process on the live workspace; the window sends only ids.
  */
-import { WorkspaceError, DRAFT_MAX, clipSittings, descriptionOf, foldInto, intervals, isPersonal, keepStretch, keptMatch, keptTime, sameDayEntry, reviewedActivities, stretchSpan, subtractIntervals, type Activity, type DraftSource, type Interval, type KeepInput, type Project, type Stretch, type TimeEntry, type Workspace } from "./model";
+import { WorkspaceError, DRAFT_MAX, clipSittings, descriptionOf, foldInto, intervals, isPersonal, keepStretch, keptMatch, keptTime, mergeAdjacent, sameDayEntry, reviewedActivities, stretchSpan, subtractIntervals, type Activity, type DraftSource, type Interval, type KeepInput, type Project, type Stretch, type TimeEntry, type Workspace } from "./model";
 import { contextOf } from "./invoice";
 import { checkEntry, rulebookFor, splitPlan, type CheckContext, type EntryDraft, type Finding, type PlanLine } from "./rules";
 import { keepBounds, timeValue } from "./format";
@@ -138,7 +138,8 @@ export function keepPreview(w: Workspace, stretch: Stretch, sittings: readonly A
     const { start, end, changed } = keepBounds(stretch, s.startText, s.endText);
     // A cleared time box is "" (the browser's time input).
     const missingTime = !s.startText || !s.endText;
-    const spans: Interval[] = sittings.flatMap(intervals);
+    // Merged, as keepStretch has it: a sitting added by hand over captured time counts once.
+    const spans: Interval[] = mergeAdjacent(sittings.flatMap(intervals));
     const imported = sittings.some((a) => a.origin);
     // With a time box cleared there are no bounds, so no span and no times to send.
     const span: Span | null = missingTime ? null : imported ? (() => { const kept = clipSittings(spans, start, end); return kept.length ? { startedAt: kept[0].startedAt, endedAt: kept[kept.length - 1].endedAt, sittings: kept } : null; })() : stretchSpan(spans, start, end);

@@ -21,8 +21,14 @@ export class WorkspaceFile {
         const dir = dirname(this.path);
         mkdirSync(dir, { recursive: true, mode: 0o700 });
         const tmp = join(dir, `.workspace-${process.pid}-${Date.now()}.tmp`);
-        writeFileSync(tmp, JSON.stringify(workspace, null, 2), { mode: 0o600 });
-        renameSync(tmp, this.path);
+        // A save that fails must not leave its copy behind: capture saves every few seconds.
+        try {
+            writeFileSync(tmp, JSON.stringify(workspace, null, 2), { mode: 0o600 });
+            renameSync(tmp, this.path);
+        } catch (err) {
+            try { unlinkSync(tmp); } catch { /* never written */ }
+            throw err;
+        }
         try { chmodSync(this.path, 0o600); } catch { /* Windows has no POSIX mode; the user profile is already private */ }
     }
 }
@@ -81,7 +87,7 @@ export const BACKUP_DAYS = 7;
 
 /**
  * Once a day, a copy of the workspace as it was: backups/workspace-YYYY-MM-DD.json beside it, the newest
- * BACKUP_DAYS kept. Never of a file that is missing or empty.
+ * BACKUP_DAYS kept. Never of a file that is missing, empty or unreadable: copies of a bad file would push the last good ones out.
  */
 export function backupDaily(path: string, now = new Date()): void {
     try {
@@ -91,7 +97,7 @@ export function backupDaily(path: string, now = new Date()): void {
         const day = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
         const stem = basename(path, ".json");
         const target = join(dir, `${stem}-${day}.json`);
-        if (!existsSync(target)) { copyFileSync(path, target); try { chmodSync(target, 0o600); } catch { /* Windows */ } }
+        if (!existsSync(target)) { parseWorkspace(readFileSync(path, "utf8")); copyFileSync(path, target); try { chmodSync(target, 0o600); } catch { /* Windows */ } }
         const pattern = new RegExp(`^${stem.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}-\\d{4}-\\d{2}-\\d{2}\\.json$`);
         const old = readdirSync(dir).filter((n) => pattern.test(n)).sort().reverse().slice(BACKUP_DAYS);
         for (const n of old) try { unlinkSync(join(dir, n)); } catch { /* gone */ }

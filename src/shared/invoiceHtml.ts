@@ -106,7 +106,10 @@ const remitLines = (terms: InvoiceTerms): string[] =>
 export function invoiceHtml(w: Workspace, terms: InvoiceTerms, logo: string | null, today: Date, bill: AppliedBill): string {
     const rows = invoiceRows(bill);
     const t = bill.totals;
-    const rate = rows.find((l) => !l.noCharge)?.rate ?? 0;
+    // One summary row per rate billed: rates freeze at save, so a period can hold more than one.
+    const charged = rows.filter((l) => !l.noCharge);
+    const byRate = [...new Set(charged.map((l) => l.rate))].map((rate) => { const at = charged.filter((l) => l.rate === rate); return { rate, hours: at.reduce((n, l) => n + l.hours, 0), amount: at.reduce((n, l) => n + l.amount, 0) }; });
+    const summary = byRate.length > 1 ? byRate : [{ rate: byRate[0]?.rate ?? 0, hours: t.billedHours, amount: t.fees }];
     const date = today.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
     const body = rows.map((l) => `<tr><td>${l.date}</td><td>${esc(l.timekeeper)}</td><td>${esc(l.narrative)}${l.note ? `<br /><span class="nc">${esc(l.note)}</span>` : ""}</td><td class="num">${hoursText(l.hours)}</td><td class="num">${l.noCharge ? `<span class="nc">No charge</span>` : money(l.amount)}</td></tr>`).join("");
     return page(`Invoice ${terms.number}`, `${head(terms, logo)}
@@ -124,7 +127,7 @@ export function invoiceHtml(w: Workspace, terms: InvoiceTerms, logo: string | nu
 <table><thead><tr><th>Date</th><th>Timekeeper</th><th>Description</th><th class="num">Hours</th><th class="num">Amount</th></tr></thead><tbody>${body}</tbody></table>
 <div class="keep"><h2>Timekeeper summary</h2>
 <table><thead><tr><th>Timekeeper</th><th>Title</th><th class="num">Hours</th><th class="num">Rate</th><th class="num">Amount</th></tr></thead>
-<tbody><tr><td>${esc(terms.timekeeper.name)}</td><td>${esc(terms.timekeeper.title)}</td><td class="num">${hoursText(t.billedHours)}</td><td class="num">${money(rate)}</td><td class="num">${money(t.fees)}</td></tr></tbody></table>
+<tbody>${summary.map((s) => `<tr><td>${esc(terms.timekeeper.name)}</td><td>${esc(terms.timekeeper.title)}</td><td class="num">${hoursText(Math.round(s.hours * 100) / 100)}</td><td class="num">${money(s.rate)}</td><td class="num">${money(s.amount)}</td></tr>`).join("")}</tbody></table>
 <table class="due"><tbody><tr><td>Total fees</td><td class="num">${money(t.fees)}</td></tr><tr class="grand"><td>Total due</td><td class="num">${money(t.fees)}</td></tr></tbody></table>
 <p class="sub" style="text-align:right;margin-top:6pt">Payment terms: ${esc(terms.terms)}${terms.contact ? `<br />${esc(terms.contact)}` : ""}</p>
 <div class="remit"><strong>Remittance</strong><br />${remitLines(terms).map(esc).join("<br />")}</div></div>`, "invoice");

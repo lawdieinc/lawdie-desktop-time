@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import type { Activity, Workspace } from "@shared/model";
 import { clock, keepBounds, timeValue } from "@shared/format";
 import { hoursText, hr } from "@shared/billingMode";
@@ -109,7 +109,9 @@ export function AddTimeSheet({ w, now, onClose, notify }: { w: Workspace; now: n
     const [end, setEnd] = useState("");
     const [problem, setProblem] = useState<string | null>(null);
     const ready = !!day && !!start && !!end;
-    const add = async (): Promise<void> => {
+    const sending = useRef(false);
+    const add = async (): Promise<void> => { if (sending.current) return; sending.current = true; try { await send(); } finally { sending.current = false; } };
+    const send = async (): Promise<void> => {
         if (!ready) return;
         const ok = await window.lawdie.addManualTime({ ...spanOf(day, start, end), note, matter: matter.trim() || null });
         if (!ok) { setProblem("That could not be added. Check the times: the end must be after the start, and not in the future."); return; }

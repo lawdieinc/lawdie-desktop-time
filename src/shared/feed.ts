@@ -28,6 +28,8 @@ export function ensureFeed(w: Workspace, account: string): FeedState {
 export function parseFeedPage(raw: unknown, now: number): FeedPage {
     const f = raw as FeedPage;
     if (!f || typeof f.account_id !== "string" || !Array.isArray(f.rows) || f.rows.length > 500 || !Array.isArray(f.matters) || f.matters.length > 10000 || !(f.next === null || typeof f.next === "string")) throw new WorkspaceError("Kiwi sent an invalid import page.");
+    // A row that ended "in the future" is this computer's clock behind Kiwi's: it is left for a later pass, and the rest of the page comes in.
+    f.rows = f.rows.filter((r) => !(r && date(r.ended_at) > now + 60_000));
     for (const r of f.rows) {
         const start = date(r.started_at), end = date(r.ended_at);
         if (!r || typeof r.id !== "string" || !r.id || r.id.length > 200 || !["browser", "chat", "email"].includes(r.kind) || typeof r.app !== "string" || !(r.title === null || typeof r.title === "string") || !Number.isFinite(start) || !Number.isFinite(end) || end <= start || end > now + 60_000 || end - start > 86400_000 || !Number.isFinite(r.seconds) || r.seconds <= 0 || Math.abs(r.seconds - (end - start) / 1000) > 2 || !(r.kiwi_project_id === null || typeof r.kiwi_project_id === "string")) throw new WorkspaceError("Kiwi sent an invalid activity interval.");

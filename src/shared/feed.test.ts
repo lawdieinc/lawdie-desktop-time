@@ -115,7 +115,8 @@ describe("importing a feed page", () => {
         expect(() => parseFeedPage({ account_id: "u", rows: [row({ seconds: 5 })], matters: [], next: null }, NOW)).toThrow(/invalid activity/);
         expect(() => parseFeedPage({ account_id: "u", rows: [row({ ended_at: iso(0) })], matters: [], next: null }, NOW)).toThrow(/invalid activity/);
         expect(() => parseFeedPage({ account_id: "u", rows: [row({ kind: "tab" as never })], matters: [], next: null }, NOW)).toThrow(/invalid activity/);
-        expect(() => parseFeedPage({ account_id: "u", rows: [row({ ended_at: new Date(NOW + 120_000).toISOString(), started_at: new Date(NOW).toISOString(), seconds: 120 })], matters: [], next: null }, NOW)).toThrow(/invalid activity/);
+        // A row ending after this computer's clock is the clock running behind Kiwi's: left for a later pass, the page still comes in.
+        expect(parseFeedPage({ account_id: "u", rows: [row(), row({ id: "ahead", ended_at: new Date(NOW + 120_000).toISOString(), started_at: new Date(NOW).toISOString(), seconds: 120 })], matters: [], next: null }, NOW).rows.map((r) => r.id)).toEqual([row().id]);
         expect(() => parseFeedPage({ account_id: "u", rows: [], matters: [{ id: "x", name: " ", cm_number: null }], next: null }, NOW)).toThrow(/invalid matter/);
         expect(() => parseFeedPage({ rows: [] }, NOW)).toThrow(/invalid import page/);
         expect(parseFeedPage(page([row()]), NOW).rows).toHaveLength(1);

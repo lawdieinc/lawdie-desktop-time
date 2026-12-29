@@ -17,6 +17,7 @@
 
 import { intervals, type Activity, type Interval, type Workspace } from "./model";
 import { allocateHours } from "./invoice";
+import { hoursText } from "./billingMode";
 import { tasksOf, type Task } from "./narrative";
 import { ruleSetOf } from "./clientRulebooks";
 
@@ -306,7 +307,7 @@ export function checkEntry(d: EntryDraft, c: CheckContext): Finding[] {
                 const incr = numParam(p.incr, 0.1);
                 if (incr === 0.1 ? !tenths(d.hours) : Math.abs(Math.round(d.hours / incr) * incr - d.hours) > 1e-6) {
                     const up = incr === 0.1 ? roundUpToTenth(d.hours) : Math.ceil(d.hours / incr - 1e-6) * incr;
-                    add(`${d.hours} h is not in tenths of an hour.`, [{ label: `Bill ${up.toFixed(1)} h`, change: { hours: up } }]);
+                    add(`${d.hours} h is not in ${incr === 0.1 ? "tenths of an hour" : incr === 0.25 ? "quarter hours" : `increments of ${incr} h`}.`, [{ label: `Bill ${hoursText(up)} h`, change: { hours: up } }]);
                 }
                 break;
             }

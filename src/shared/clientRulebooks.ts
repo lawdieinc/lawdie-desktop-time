@@ -144,7 +144,9 @@ export function saveClientRule(w: Workspace, key: string, input: ClientRuleInput
         if (check.check === "timekeepers") { const approved = list(input.approved); if (!approved.length) throw new WorkspaceError("List the approved timekeepers."); rule.approved = approved; }
         if (check.check === "vague") { const examples = list(input.examples); if (examples.length) rule.examples = examples; }
     }
-    rule.does = text(input.does, QUOTE_MAX) || describeRule(rule);
+    // The sentence Lawdie wrote for the rule as it was follows the rule's new figures; one a person wrote stays.
+    const does = text(input.does, QUOTE_MAX);
+    rule.does = does && !(existing && does === describeRule(existing)) ? does : describeRule(rule);
     if (existing) {
         rule.id = existing.id;
         rule.enabled = existing.enabled;

@@ -27,7 +27,7 @@ export function parseCsv(text: string): string[][] {
     return rows.filter((r) => r.some((x) => x.trim()));
 }
 
-/** What each column is called in real exports and hand-kept sheets. The first that fits a header cell wins. */
+/** What each column is called in real exports and hand-kept sheets. A header cell is the first kind it fits, and the first cell of a kind wins. */
 const COLUMNS: [keyof Columns, RegExp][] = [
     ["hours", /^(hrs?|hours?|time|duration|qty|billed hours|hrs\.?)$|\bhours?\b|\bhrs\b/],
     ["matter", /matter|client/],
@@ -36,16 +36,25 @@ const COLUMNS: [keyof Columns, RegExp][] = [
     ["description", /what|desc|narr|task|activity|work done|notes?|details?|entry/],
 ];
 type Columns = { date: number; matter: number; timekeeper: number; hours: number; description: number };
+/** Of several description-like columns the narrative is the one named most plainly; a code or id column never is. */
+const DESCRIPTION_RANK = [/narr|desc|what|work done/, /notes?|details?/, /task|activity|entry/];
+const CODE_COLUMN = /\b(code|id|no|number)\.?$|#$/;
 
 /** The header row and its columns: the first row in the first fifteen that names at least an hours and a description column. */
 function findHeader(table: string[][]): { at: number; c: Columns } | null {
     for (let at = 0; at < Math.min(15, table.length); at++) {
         const c: Columns = { date: -1, matter: -1, timekeeper: -1, hours: -1, description: -1 };
+        let rank = DESCRIPTION_RANK.length;
         table[at].forEach((cell, i) => {
             const h = cell.trim().toLowerCase();
             if (!h) return;
-            const hit = COLUMNS.find(([key, re]) => c[key] < 0 && re.test(h));
-            if (hit) c[hit[0]] = i;
+            // "Matter Description" is a matter column and "Task Code" a code: neither is the narrative.
+            const key = COLUMNS.find(([, re]) => re.test(h))?.[0];
+            if (!key) return;
+            if (key !== "description") { if (c[key] < 0) c[key] = i; return; }
+            if (CODE_COLUMN.test(h)) return;
+            const r = DESCRIPTION_RANK.findIndex((re) => re.test(h));
+            if (r < rank) { rank = r; c.description = i; }
         });
         if (c.hours >= 0 && c.description >= 0) return { at, c };
     }
@@ -66,32 +75,38 @@ export function parseHours(v: string): number {
 /**
  * A table as typed rows: the header found wherever it is (a title row and blank rows above
  * are fine), columns found by their usual names in any order, blank rows and total rows
- * skipped, hours and dates read in the forms people type. `year` completes a date with none.
+ * skipped, hours and dates read in the forms people type. `year` completes a date with none;
+ * given `today` (YYYY-MM-DD), such a date that would be after it is last year's (December's sheet read in January).
  */
-export function typedRows(table: string[][], year = new Date().getFullYear()): TypedRow[] {
+export function typedRows(table: string[][], year = new Date().getFullYear(), today: string | null = null): TypedRow[] {
     const head = findHeader(table);
     if (!head) throw new Error("The file needs a header row with an hours column and a description column.");
     const { at, c } = head;
     const cell = (r: string[], i: number): string => (i >= 0 ? String(r[i] ?? "").trim() : "");
     return table.slice(at + 1)
-        .filter((r) => r.some((x) => String(x ?? "").trim()) && !r.some((x) => /^\s*(grand\s+)?totals?\b/i.test(String(x ?? ""))))
-        .map((r) => ({ date: normalizeDate(cell(r, c.date), year), matter: cell(r, c.matter), timekeeper: cell(r, c.timekeeper), hours: parseHours(cell(r, c.hours)), description: cell(r, c.description) }))
+        .filter((r) => r.some((x) => String(x ?? "").trim()) && !r.some((x, i) => isTotal(String(x ?? ""), i === c.description && (c.date < 0 || !!cell(r, c.date)))))
+        .map((r) => ({ date: normalizeDate(cell(r, c.date), year, today), matter: cell(r, c.matter), timekeeper: cell(r, c.timekeeper), hours: parseHours(cell(r, c.hours)), description: cell(r, c.description) }))
         .filter((r) => r.description || r.hours);
 }
+
+/** A totals row's label. In the description of a dated row only the bare word is one: "Total loss analysis" is work. */
+const isTotal = (cell: string, narrative: boolean): boolean => (narrative ? /^\s*(grand\s+|sub-?)?totals?\s*:?\s*$/i : /^\s*(grand\s+|sub-?)?totals?\b/i).test(cell);
 
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 const iso = (y: number | string, m: number | string, d: number | string): string => `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
 
 /** "10/26/2026", "10/26", "Oct 26", "October 26, 2026", "26 Oct", "2026-10-26" or an Excel serial day as YYYY-MM-DD. */
-export function normalizeDate(v: string, year = new Date().getFullYear()): string {
+export function normalizeDate(v: string, year = new Date().getFullYear(), today: string | null = null): string {
     const s = v.trim();
+    // A date typed without its year is this year's, unless that is still to come: then it was last year's.
+    const yearless = (m: number | string, d: number | string): string => { const day = iso(year, m, d); return today && day > today ? iso(year - 1, m, d) : day; };
     if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
     const us = s.match(/^(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?$/);
-    if (us) return iso(us[3] ? (us[3].length === 2 ? `20${us[3]}` : us[3]) : year, us[1], us[2]);
+    if (us) return us[3] ? iso(us[3].length === 2 ? `20${us[3]}` : us[3], us[1], us[2]) : yearless(us[1], us[2]);
     const md = s.match(/^([a-z]{3,9})\.?\s+(\d{1,2})(?:,?\s+(\d{4}))?$/i);
-    if (md && MONTHS.includes(md[1].slice(0, 3).toLowerCase())) return iso(md[3] ?? year, MONTHS.indexOf(md[1].slice(0, 3).toLowerCase()) + 1, md[2]);
+    if (md && MONTHS.includes(md[1].slice(0, 3).toLowerCase())) { const m = MONTHS.indexOf(md[1].slice(0, 3).toLowerCase()) + 1; return md[3] ? iso(md[3], m, md[2]) : yearless(m, md[2]); }
     const dm = s.match(/^(\d{1,2})\s+([a-z]{3,9})\.?(?:,?\s+(\d{4}))?$/i);
-    if (dm && MONTHS.includes(dm[2].slice(0, 3).toLowerCase())) return iso(dm[3] ?? year, MONTHS.indexOf(dm[2].slice(0, 3).toLowerCase()) + 1, dm[1]);
+    if (dm && MONTHS.includes(dm[2].slice(0, 3).toLowerCase())) { const m = MONTHS.indexOf(dm[2].slice(0, 3).toLowerCase()) + 1; return dm[3] ? iso(dm[3], m, dm[1]) : yearless(m, dm[1]); }
     if (/^\d{5}(\.\d+)?$/.test(s)) { const d = new Date(Date.UTC(1899, 11, 30) + Math.floor(Number(s)) * 86_400_000); return d.toISOString().slice(0, 10); }
     return s;
 }

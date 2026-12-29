@@ -1,3 +1,4 @@
+import { emptyWorkspace } from "@shared/model";
 import { describe, expect, it } from "vitest";
 import { mkdtempSync, readdirSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -28,7 +29,7 @@ describe("daily backups and leftovers", () => {
     it("copies the workspace once a day and keeps the newest seven", () => {
         const dir = mkdtempSync(join(tmpdir(), "lawdie-backup-"));
         const file = join(dir, "workspace.json");
-        writeFileSync(file, "{}");
+        writeFileSync(file, JSON.stringify(emptyWorkspace()));
         for (let d = 1; d <= 9; d++) backupDaily(file, new Date(2026, 10, d, 12));
         backupDaily(file, new Date(2026, 10, 9, 18));
         const kept = readdirSync(join(dir, "backups")).sort();

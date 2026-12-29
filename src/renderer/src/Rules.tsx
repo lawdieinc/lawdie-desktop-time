@@ -111,6 +111,8 @@ export function EditSheet({ w, entry, onClose }: { w: Workspace; entry: TimeEntr
         // Hours are written only when the entry already bills hours or the person changed them, so a plain entry stays as it was.
         const typedHours = d.hours !== draftOf(entry).hours;
         if (!startText || !endText) { setProblem("Enter a start and an end time."); return; }
+        // An emptied Hours box reads as 0: never saved as the entry's hours.
+        if (typedHours && !(d.hours > 0)) { setProblem("Enter the hours for this entry."); return; }
         const b = keepBounds(entry, startText, endText);
         // New times and hours left alone: the hours follow the new time, rounded as the billing mode (or the client's rule) says.
         const kept = b.changed ? (several ? clipSittings(intervals(entry), b.start, b.end) : [{ startedAt: new Date(b.start).toISOString(), endedAt: new Date(b.end).toISOString() }]) : [];

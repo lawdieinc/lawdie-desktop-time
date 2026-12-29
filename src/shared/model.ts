@@ -676,7 +676,7 @@ export function sittingsValid(e: TimeEntry): boolean {
 }
 
 /** Adjacent or touching spans become one. */
-function mergeAdjacent(list: Interval[]): Interval[] {
+export function mergeAdjacent(list: Interval[]): Interval[] {
     const out: Interval[] = [];
     for (const i of [...list].sort((a, b) => ms(a.startedAt) - ms(b.startedAt))) {
         const last = out[out.length - 1];
@@ -1003,6 +1003,8 @@ export function editEntry(w: Workspace, id: string, change: EntryChange, now: nu
     if (!next.status) delete next.why;
     if (change.billable !== undefined) next.billable = change.billable === true;
     if (change.hourlyRate !== undefined) next.hourlyRate = change.hourlyRate;
+    // Time kept on no matter had no rate to freeze: put on a matter, it takes that matter's, unless the edit sets one.
+    if (!e.projectID && next.projectID && next.billable && !next.hourlyRate) next.hourlyRate = project(w, next.projectID)?.hourlyRate ?? 0;
     if (change.startedAt !== undefined || change.endedAt !== undefined) {
         const from = change.startedAt ?? e.startedAt, to = change.endedAt ?? e.endedAt;
         if (!validIso(from) || !validIso(to) || !(ms(to) > ms(from))) throw new WorkspaceError("The end must be after the start.");
@@ -1147,7 +1149,9 @@ export function setBilling(w: Workspace, input: BillingSetup): void {
     if (remit.length) b.remit = remit;
     const prefix = text(input.invoicePrefix, 20);
     if (prefix) b.invoicePrefix = prefix;
+    // An emptied or mistyped box never restarts the numbering: the counter stays where it was.
     if (Number.isInteger(next) && next >= 1 && next <= 9_999_999) b.nextInvoice = next;
+    else if (w.billing?.nextInvoice) b.nextInvoice = w.billing.nextInvoice;
     w.billing = b;
 }
 
@@ -1309,7 +1313,10 @@ export function keptMatch(w: Workspace, activityIDs: readonly string[]): TimeEnt
     const declined = new Set(rows.flatMap((a) => a.separateFrom ?? []));
     const matter = rows.find((a) => a.matter)?.matter?.trim().toLowerCase() ?? null;
     const keys = new Set(rows.map(workKey));
+    const invoiced = new Set((w.invoices ?? []).flatMap((i) => i.entryIDs));
     const candidates = w.entries.filter((e) => {
+        // Adding to an entry reopens it: never one on an invoice, or one still suggested or sent back (as sameDayEntry has it).
+        if (invoiced.has(e.id) || (e.status && e.status !== "draft")) return false;
         // Never across days (2026-12-04): an entry is one day's time, so yesterday's entry is never offered today's.
         if (dayOf(ms(e.startedAt)) !== dayOf(start)) return false;
         // Non-billable admin is never offered: reopening it would turn it back into time on a matter.
@@ -1353,6 +1360,7 @@ export function mergeIntoEntry(w: Workspace, activityIDs: readonly string[], ent
     const entry = w.entries.find((e) => e.id === entryID);
     if (!entry || entry.source !== "desktop") throw new WorkspaceError("That entry is no longer there to merge into.");
     if (entry.admin) throw new WorkspaceError("That entry is non-billable admin. Keep this time on its own.");
+    if ((w.invoices ?? []).some((i) => i.entryIDs.includes(entryID))) throw new WorkspaceError("That entry is on an invoice. Keep this time on its own.");
     const fresh = w.activities.filter((a) => activityIDs.includes(a.id) && a.disposition === "pending");
     if (!fresh.length) throw new WorkspaceError("This activity has already been reviewed.");
     if (fresh.some((a) => dayOf(ms(a.startedAt)) !== dayOf(ms(entry.startedAt)))) throw new WorkspaceError("That entry is from another day. Time is kept day by day, so this is kept as its own entry.");
@@ -1546,7 +1554,8 @@ function observeSample(w: Workspace, foreground: Observation, now: number, idleS
     if (w.timer && idleSeconds >= w.preferences.idleMinutes * 60) stopTimer(w, now - idleSeconds * 1000, "timer-idle");
     if (w.timer) {
         if (now - ms(w.timer.lastHeartbeat) > GAP_SECONDS * 1000) stopTimer(w, ms(w.timer.lastHeartbeat), "timer-recovered");
-        else w.timer.lastHeartbeat = iso(now);
+        // A clock set back never moves the heartbeat before the timer's start (validate refuses that file).
+        else if (now > ms(w.timer.lastHeartbeat)) w.timer.lastHeartbeat = iso(now);
     }
     if (!w.preferences.captureEnabled || !foreground) {
         closeActivity(w, now, "paused");
@@ -1839,7 +1848,8 @@ export function closeActivity(w: Workspace, at: number, reason: string, to?: str
 
 /** After a crash: the timer ends at its last heartbeat, the segment at its last observation. Never across the downtime. */
 export function recover(w: Workspace, now: number): void {
-    if (w.timer) stopTimer(w, ms(w.timer.lastHeartbeat), "timer-recovered");
+    // Never after now: a heartbeat ahead of the clock (the clock was set back) is not time worked.
+    if (w.timer) stopTimer(w, Math.min(ms(w.timer.lastHeartbeat), now), "timer-recovered");
     if (w.currentActivity) closeActivity(w, ms(w.currentActivity.endedAt), "crash-recovered");
     prune(w, now);
 }

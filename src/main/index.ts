@@ -421,7 +421,7 @@ app.whenReady().then(() => {
             if (statSync(file).size > ZIP_LIMITS.file) throw new Error("This file is too large to read.");
             const table = /\.xlsx$/i.test(file) ? readXlsx(readFileSync(file)) : parseCsv(readFileSync(file, "utf8"));
             const year = new Date(clock()).getFullYear();
-            const rows = typedRows(table, year);
+            const rows = typedRows(table, year, localDay(new Date(clock()).toISOString()));
             if (!rows.length) { store.error = "That file has no time entries in it."; store.publish(); return false; }
             const stamp = Date.now().toString(36);
             // A new import replaces the last one (its decisions undone); entries added on the Time page stay.

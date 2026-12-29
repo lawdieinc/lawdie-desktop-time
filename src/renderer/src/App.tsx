@@ -258,16 +258,18 @@ const RANGES: { key: RangeKey; label: string }[] = [
 ];
 const dayKey = (t: number): string => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 const dayStartOf = (t: number): number => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime(); };
+/** The next local midnight after a day's start: 23 or 25 hours on, the days the clocks change. */
+const dayEndOf = (dayStart: number): number => { const d = new Date(dayStart); d.setDate(d.getDate() + 1); return d.getTime(); };
 /** [start, end) for a range, in local time. Custom takes YYYY-MM-DD from and to, inclusive. */
 function rangeBounds(key: RangeKey, now: number, from: string, to: string): { start: number; end: number; label: string } {
     const today = dayStartOf(now);
-    if (key === "today") return { start: today, end: today + 86_400_000, label: new Date(now).toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" }) };
-    if (key === "week") { const d = new Date(today); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return { start: d.getTime(), end: today + 86_400_000, label: `Week of ${d.toLocaleDateString([], { month: "long", day: "numeric" })}` }; }
-    if (key === "month") { const d = new Date(today); d.setDate(1); return { start: d.getTime(), end: today + 86_400_000, label: d.toLocaleDateString([], { month: "long", year: "numeric" }) }; }
-    if (key === "all") return { start: 0, end: today + 86_400_000, label: "All time" };
-    const f = from ? new Date(`${from}T00:00:00`).getTime() : today, t = to ? new Date(`${to}T00:00:00`).getTime() + 86_400_000 : today + 86_400_000;
-    if (t - f <= 86_400_000) return { start: f, end: f + 86_400_000, label: new Date(f).toLocaleDateString([], { weekday: "long", month: "long", day: "numeric", year: "numeric" }) };
-    return { start: f, end: Math.max(t, f + 86_400_000), label: `${new Date(f).toLocaleDateString([], { month: "short", day: "numeric" })} – ${new Date(t - 1).toLocaleDateString([], { month: "short", day: "numeric" })}` };
+    if (key === "today") return { start: today, end: dayEndOf(today), label: new Date(now).toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" }) };
+    if (key === "week") { const d = new Date(today); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return { start: d.getTime(), end: dayEndOf(today), label: `Week of ${d.toLocaleDateString([], { month: "long", day: "numeric" })}` }; }
+    if (key === "month") { const d = new Date(today); d.setDate(1); return { start: d.getTime(), end: dayEndOf(today), label: d.toLocaleDateString([], { month: "long", year: "numeric" }) }; }
+    if (key === "all") return { start: 0, end: dayEndOf(today), label: "All time" };
+    const f = from ? new Date(`${from}T00:00:00`).getTime() : today, t = to ? dayEndOf(new Date(`${to}T00:00:00`).getTime()) : dayEndOf(today);
+    if (t <= dayEndOf(f)) return { start: f, end: dayEndOf(f), label: new Date(f).toLocaleDateString([], { weekday: "long", month: "long", day: "numeric", year: "numeric" }) };
+    return { start: f, end: Math.max(t, dayEndOf(f)), label: `${new Date(f).toLocaleDateString([], { month: "short", day: "numeric" })} – ${new Date(t - 1).toLocaleDateString([], { month: "short", day: "numeric" })}` };
 }
 
 function Today({ w, now, onRules, tutorial = false, focus = null, onFocused = () => undefined }: { w: Workspace; now: number; onRules: (book: string | null, rule?: string | null) => void; tutorial?: boolean; focus?: Focus<"today"> | null; onFocused?: () => void }): ReactNode {
@@ -285,14 +287,15 @@ function Today({ w, now, onRules, tutorial = false, focus = null, onFocused = ()
     const entries = w.entries.filter((e) => Date.parse(e.startedAt) < end && Date.parse(e.endedAt) > start).sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt));
     const tracked = sumHours(entries, start, end);
     // Billable time is what goes on the bill: kept entries, not a suggestion or a flag still waiting for Rosa.
-    const billable = sumHours(entries.filter((e) => e.billable && (!e.status || e.status === "draft")), start, end);
+    const onBill = (e: TimeEntry): boolean => e.billable && (!e.status || e.status === "draft");
+    const billable = sumHours(entries.filter(onBill), start, end);
     const pending = toReview(w.activities) + (w.delegations?.list.filter((d) => d.status === "pending").length ?? 0);
     const waiting = entries.filter((e) => e.status === "suggested" || e.status === "flagged").length;
     // Grouped by day, oldest first; a day's figure is only what fell inside the range.
     const days = new Map<string, TimeEntry[]>();
     for (const e of entries) { const k = dayKey(Date.parse(e.startedAt)); if (!days.has(k)) days.set(k, []); days.get(k)!.push(e); }
     const byProject = new Map<string, number>();
-    for (const e of entries.filter((x) => x.billable)) { const name = w.projects.find((p) => p.id === e.projectID)?.name ?? "No project"; byProject.set(name, (byProject.get(name) ?? 0) + hoursWithin(e, start, end)); }
+    for (const e of entries.filter(onBill)) { const name = w.projects.find((p) => p.id === e.projectID)?.name ?? "No project"; byProject.set(name, (byProject.get(name) ?? 0) + hoursWithin(e, start, end)); }
     const projects = [...byProject.entries()].sort((a, b) => b[1] - a[1]);
     const privates = (w.privateStretches ?? []).filter((x) => Date.parse(x.startedAt) < end && Date.parse(x.endedAt) > start);
     const privatesOf = (k: string): PrivateStretch[] => privates.filter((x) => dayKey(Date.parse(x.startedAt)) === k);
@@ -366,7 +369,7 @@ function Today({ w, now, onRules, tutorial = false, focus = null, onFocused = ()
                 ) : [...days.entries()].map(([k, list]) => (
                     <div key={k}>
                         {range !== "today" && (
-                            <DayHead at={list[0].startedAt} now={new Date(now)} total={`${hr(sumHours(list, start, end))} · billable ${hr(sumHours(list.filter((e) => e.billable), start, end))}`} />
+                            <DayHead at={list[0].startedAt} now={new Date(now)} total={`${hr(sumHours(list, start, end))} · billable ${hr(sumHours(list.filter(onBill), start, end))}`} />
                         )}
                         {matterGroups(w, list).map((g) => (
                             <section className="entry-group" key={g.key}>
@@ -1271,7 +1274,9 @@ function NewMatterSheet({ onClose, onMade }: { onClose: () => void; onMade: (id:
     const [rate, setRate] = useState("");
     const [number, setNumber] = useState("");
     const [problem, setProblem] = useState<string | null>(null);
-    const add = async (): Promise<void> => {
+    const sending = useRef(false);
+    const add = async (): Promise<void> => { if (sending.current) return; sending.current = true; try { await send(); } finally { sending.current = false; } };
+    const send = async (): Promise<void> => {
         if (!name.trim()) return;
         const hourlyRate = rate.trim() ? Number(rate) : 0;
         if (!Number.isFinite(hourlyRate) || hourlyRate < 0) { setProblem("Enter the rate as a number, or leave it empty."); return; }
@@ -1694,6 +1699,7 @@ function KeepSheet({ w, stretch, matter: suggested, initialDescription, projects
             ...((codes.taskCode ?? "") !== (opening.codes.taskCode ?? "") || (codes.activityCode ?? "") !== (opening.codes.activityCode ?? "") ? ["the codes"] : []),
             ...(rate !== opening.rate ? ["the rate"] : []),
         ];
+        if (hoursSet !== null && !(hoursSet > 0)) { setProblem("Enter hours above 0, or empty the Hours box to use the captured time."); return; }
         let ok = true;
         if (description.trim() && description.trim() !== opening.description.trim()) ok = (await window.lawdie.describeActivities(ids, description.trim())) && ok;
         if (hoursSet !== opening.hoursSet) ok = (await window.lawdie.setRowHours(ids, hoursSet)) && ok;
@@ -1706,7 +1712,10 @@ function KeepSheet({ w, stretch, matter: suggested, initialDescription, projects
         notify(later.length ? `Saved to the row. ${later.join(", ").replace(/, ([^,]*)$/, " and $1").replace(/^./, (c) => c.toUpperCase())} ${later.length === 1 ? "applies" : "apply"} only when you approve.` : "Saved to the row. It stays in To review until you approve it.");
         onClose();
     };
-    const save = async (): Promise<void> => {
+    // One keep per press: a double click or a second Enter never sends it twice.
+    const sending = useRef(false);
+    const save = async (): Promise<void> => { if (sending.current) return; sending.current = true; try { await send(); } finally { sending.current = false; } };
+    const send = async (): Promise<void> => {
         if (missingTime && !lines) return;
         if (lines) {
             if (lines.some((l) => !l.draft.description.trim())) { setProblem("Add a narrative to every line."); return; }

@@ -28,14 +28,16 @@ export class Store {
     constructor(readonly file: WorkspaceFile, readonly appVersion: string, readonly platform: NodeJS.Platform = process.platform) {
         try {
             this.workspace = file.load();
-            const recovered = this.workspace.timer !== null;
-            recover(this.workspace, Date.now());
-            file.save(this.workspace);
-            if (recovered) this.notice = "Your previous timer was saved at its last heartbeat. Start a new timer when you're ready.";
         } catch (err) {
             this.loadFailed = true;
             this.error = `Could not open your workspace. Your file has been left untouched. ${err instanceof Error ? err.message : String(err)}`;
+            return;
         }
+        const recovered = this.workspace.timer !== null;
+        recover(this.workspace, Date.now());
+        // A save that fails here is not a workspace that could not be opened: the next change saves again.
+        try { file.save(this.workspace); } catch (err) { this.error = `Your workspace could not be saved. ${err instanceof Error ? err.message : String(err)}`; }
+        if (recovered) this.notice = "Your previous timer was saved at its last heartbeat. Start a new timer when you're ready.";
     }
 
     snapshot(): AppState {
