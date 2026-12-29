@@ -31,7 +31,7 @@ import { demoNow } from "@shared/demo";
 import { APPROVE_MAX_ROWS, approveRows, keepAdmin, keepOrMerge, type ApproveReport } from "@shared/keep";
 import type { AppState } from "@shared/state";
 import { entriesCsv } from "@shared/export";
-import { PROBLEM_REPORT_URL, SNIP_MAX_BYTES, problemPayload } from "@shared/problemReport";
+import { PROBLEM_REPORT_KEY, PROBLEM_REPORT_URL, SNIP_MAX_BYTES, problemPayload } from "@shared/problemReport";
 import { Capture } from "./capture";
 import { launchedAtLogin, openAtLogin, setOpenAtLogin } from "./login";
 import { Matters, SUGGEST_ON_OPEN_MS } from "./matters";
@@ -370,7 +370,7 @@ app.whenReady().then(() => {
         const payload = problemPayload(input, { version: app.getVersion(), platform: process.platform, os: osRelease(), account: store.workspace.sync?.targets.find((t) => t.accountEmail)?.accountEmail ?? null });
         if (!payload) return "The report could not be sent: describe the problem in a few words (at most 4,000 characters).";
         try {
-            const res = await net.fetch(PROBLEM_REPORT_URL, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload), signal: AbortSignal.timeout(20_000) });
+            const res = await net.fetch(PROBLEM_REPORT_URL, { method: "POST", headers: { "content-type": "application/json", "x-lawdie-key": PROBLEM_REPORT_KEY }, body: JSON.stringify(payload), signal: AbortSignal.timeout(20_000) });
             if (res.ok) return null;
             report("problemReport", new Error(`Problem report refused: HTTP ${res.status}`));
             return "The report could not be sent. Please try again in a moment.";

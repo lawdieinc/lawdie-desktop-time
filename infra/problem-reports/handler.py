@@ -1,6 +1,6 @@
 """Report a problem, from Lawdie Time Capture: one report in, one email out.
 
-The desktop app's main process POSTs JSON to this function's URL:
+The desktop app's main process POSTs JSON to this function's URL, with the app key in x-lawdie-key:
 
     {"category": "bug", "description": "...", "snip": "data:image/png;base64,..." (optional),
      "context": {"version": "0.19.0", "platform": "darwin", "os": "...", "screen": "activity",
@@ -12,6 +12,8 @@ request), with the snip attached and Reply-To set to the account when there is o
 
 import base64
 import binascii
+import hashlib
+import hmac
 import json
 import os
 import re
@@ -22,6 +24,8 @@ import boto3
 
 REPORT_TO = os.environ["REPORT_TO"]
 REPORT_FROM = os.environ["REPORT_FROM"]
+# sha256 of the key the app sends as x-lawdie-key (PROBLEM_REPORT_KEY in src/shared/problemReport.ts).
+KEY_SHA256 = os.environ.get("KEY_SHA256", "")
 
 CATEGORIES = {"bug": "Something broke", "feature": "Feature request", "question": "Question", "other": "Other"}
 DESCRIPTION_MAX = 4000
@@ -112,6 +116,10 @@ def handler(event, _context):
     method = event.get("requestContext", {}).get("http", {}).get("method")
     if method != "POST":
         return reply(405, {"error": "POST only"})
+    headers = {k.lower(): v for k, v in (event.get("headers") or {}).items()}
+    given = hashlib.sha256(str(headers.get("x-lawdie-key") or "").encode()).hexdigest()
+    if not KEY_SHA256 or not hmac.compare_digest(given, KEY_SHA256):
+        return reply(401, {"error": "Update Time Capture to send a report"})
     report, error = parse(event)
     if error:
         return reply(400, {"error": error})

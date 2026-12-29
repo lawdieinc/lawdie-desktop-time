@@ -1,6 +1,7 @@
 """python3 -m unittest discover infra/problem-reports (needs boto3; sends nothing)."""
 
 import base64
+import hashlib
 import json
 import os
 import unittest
@@ -11,6 +12,8 @@ from unittest import mock
 os.environ.setdefault("AWS_DEFAULT_REGION", "us-east-1")
 os.environ.setdefault("REPORT_TO", "to@example.com")
 os.environ.setdefault("REPORT_FROM", "Reports <reports@example.com>")
+KEY = "test-app-key"
+os.environ["KEY_SHA256"] = hashlib.sha256(KEY.encode()).hexdigest()
 os.environ.setdefault("AWS_ACCESS_KEY_ID", "test")
 os.environ.setdefault("AWS_SECRET_ACCESS_KEY", "test")
 
@@ -25,8 +28,9 @@ PNG = handler.PNG_MAGIC + b"\x00" * 32
 SNIP = handler.PNG_DATA_URL + base64.b64encode(PNG).decode()
 
 
-def call(body, method="POST"):
-    event = {"requestContext": {"http": {"method": method}}, "body": json.dumps(body)}
+def call(body, method="POST", key=KEY):
+    event = {"requestContext": {"http": {"method": method}}, "body": json.dumps(body),
+             "headers": {"x-lawdie-key": key} if key is not None else {}}
     with mock.patch.object(handler, "ses") as ses:
         result = handler.handler(event, None)
     sent = ses.send_email.call_args.kwargs if ses.send_email.called else None
@@ -36,6 +40,20 @@ def call(body, method="POST"):
 class Handler(unittest.TestCase):
     def setUp(self):
         handler._sent.clear()
+
+    def test_refuses_a_report_without_the_app_key(self):
+        report = {"category": "bug", "description": "no key"}
+        for key in (None, "", "wrong"):
+            result, sent = call(report, key=key)
+            self.assertEqual(result["statusCode"], 401)
+            self.assertIsNone(sent)
+
+    def test_refuses_every_report_when_no_key_is_configured(self):
+        with mock.patch.object(handler, "KEY_SHA256", ""):
+            for key in (KEY, ""):
+                result, sent = call({"category": "bug", "description": "x"}, key=key)
+                self.assertEqual(result["statusCode"], 401)
+                self.assertIsNone(sent)
 
     def test_stops_sending_past_the_hourly_limit(self):
         report = {"category": "bug", "description": "again"}

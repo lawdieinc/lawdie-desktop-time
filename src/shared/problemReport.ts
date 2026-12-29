@@ -5,6 +5,9 @@
 
 /** The Lambda's function URL (infra/problem-reports/deploy.sh prints it). */
 export const PROBLEM_REPORT_URL = "https://vv5nbnik47743hnpzvf4jratgi0efxhs.lambda-url.us-east-1.on.aws/";
+/** Sent as x-lawdie-key; the Lambda holds its hash (deploy.sh reads it from here). It ships in every install, so it
+    keeps out strangers who find the URL, not someone who unpacks the app: the Lambda also caps reports per hour. */
+export const PROBLEM_REPORT_KEY = "ltc_ec17472a97c7bc71561cc83b2382f71d0a50967582e886f7";
 
 export const PROBLEM_CATEGORIES = [
     { key: "bug", label: "Something broke", hint: "An error, a screen that will not load, time that was not captured." },

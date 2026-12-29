@@ -37,7 +37,11 @@ aws logs put-retention-policy --region "$REGION" --log-group-name "$LOG_GROUP" -
 
 ZIP="$(mktemp -d)/function.zip"
 (cd "$HERE" && zip -q "$ZIP" handler.py)
-ENV="Variables={REPORT_TO=$REPORT_TO,REPORT_FROM='$REPORT_FROM'}"
+# The app key lives in the app's source; the function gets only its hash.
+KEY="$(sed -nE 's/^export const PROBLEM_REPORT_KEY = "([^"]+)";.*/\1/p' "$HERE/../../src/shared/problemReport.ts")"
+[ -n "$KEY" ] || { echo "PROBLEM_REPORT_KEY not found in src/shared/problemReport.ts" >&2; exit 1; }
+KEY_SHA256="$(printf %s "$KEY" | shasum -a 256 | cut -c1-64)"
+ENV="Variables={REPORT_TO=$REPORT_TO,REPORT_FROM='$REPORT_FROM',KEY_SHA256=$KEY_SHA256}"
 
 if aws lambda get-function --region "$REGION" --function-name "$NAME" >/dev/null 2>&1; then
   aws lambda update-function-code --region "$REGION" --function-name "$NAME" --zip-file "fileb://$ZIP" >/dev/null
@@ -53,7 +57,7 @@ aws lambda wait function-updated-v2 --region "$REGION" --function-name "$NAME"
 # Two at a time at most: a flood of reports cannot run up the bill or the inbox.
 aws lambda put-function-concurrency --region "$REGION" --function-name "$NAME" --reserved-concurrent-executions 2 >/dev/null
 
-# A public URL (the installed app has no AWS credentials). The recipient is fixed in the handler.
+# A public URL (the installed app has no AWS credentials). The handler wants the app key; the recipient is fixed there.
 if ! aws lambda get-function-url-config --region "$REGION" --function-name "$NAME" >/dev/null 2>&1; then
   aws lambda create-function-url-config --region "$REGION" --function-name "$NAME" --auth-type NONE >/dev/null
   aws lambda add-permission --region "$REGION" --function-name "$NAME" --statement-id public-url \
