@@ -880,12 +880,14 @@ Parameter Store named by `LINEAR_KEY_PARAMETER` (`/lawdie/time-capture/problem-r
 `deploy.sh` never reads it); with the variable unset, or no such parameter, nothing is filed and nothing is logged. The
 ticket goes to the team `LINEAR_TEAM_KEY` (default LAW) as "Time Capture problem: <kind>: <first line>" (80 characters),
 labelled Problem report and App / Desktop Time (looked up by name, never created; a missing one is logged and the ticket
-filed without it). The key, the team and the labels are read once per container. The body is the category, what the person
+filed without it). The key is read once per container; the team and the labels are kept only once every label is found
+(otherwise looked up again on the next report). The body is the category, what the person
 wrote, version, platform, OS and screen, a line saying a picture went with the email (the picture stays in the email,
 never on the ticket), and the account last, under Reporter. A failure in Parameter Store or Linear is logged by its class
 and status only (never the key or the report), is not remembered, and the app still gets 201. `deploy.sh` grants
 `ssm:GetParameter` on that one parameter (the default aws/ssm key needs no `kms:Decrypt` grant) and sets the timeout to
-30 s (SES, Parameter Store and two Linear calls of 10 s at most).
+30 s (SES, Parameter Store at connect 2 s / read 3 s with one attempt, and two Linear calls of 4 s at most); the ticket is
+skipped, and logged, when under 9 s remain on the Lambda context.
 2026-12-31, on main, not released: four things from the Time Capture meeting. **Times that say something**: a row's
 sittings are stored to the second and printed to the minute, so a row read "2:56–2:56" three times over and the same line
 twice. `sittingLines()` (matters.ts, tested in `model.test.ts`) is the one way times are listed now: sittings under a minute

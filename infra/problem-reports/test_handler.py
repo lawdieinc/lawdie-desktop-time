@@ -12,6 +12,7 @@ from email import message_from_bytes as _parse
 from email.policy import default as _policy
 from unittest import mock
 
+from botocore.config import Config
 from botocore.exceptions import ClientError
 
 os.environ.setdefault("AWS_DEFAULT_REGION", "us-east-1")
@@ -38,12 +39,12 @@ LINEAR_KEY = "lin_api_test_secret"
 PRIVATE = "Harmon settlement figure 42,000"
 
 
-def call(body, method="POST", key=KEY, ses_error=None):
+def call(body, method="POST", key=KEY, ses_error=None, context=None):
     event = {"requestContext": {"http": {"method": method}}, "body": json.dumps(body),
              "headers": {"x-lawdie-key": key} if key is not None else {}}
     with mock.patch.object(handler, "ses") as ses:
         ses.send_email.side_effect = ses_error
-        result = handler.handler(event, None)
+        result = handler.handler(event, context)
     sent = ses.send_email.call_args.kwargs if ses.send_email.called else None
     return result, sent
 
@@ -236,7 +237,7 @@ class LinearTicket(unittest.TestCase):
             self.assertEqual(request["url"], "https://api.linear.app/graphql")
             self.assertEqual(request["key"], LINEAR_KEY)
             self.assertEqual(request["type"], "application/json")
-            self.assertEqual(request["timeout"], 10)
+            self.assertEqual(request["timeout"], 4)
         self.assertEqual(lookup["variables"], {"teamKey": "LAW", "names": ["Problem report", "Desktop Time"]})
         issue = create["variables"]["input"]
         self.assertEqual(issue["teamId"], "team-law")
@@ -292,6 +293,56 @@ class LinearTicket(unittest.TestCase):
                 self.assertEqual(issue.get("labelIds"), ids)
                 if missing:  # the exact lines, so neither the key nor the report is in them
                     self.assertEqual(logs.output, [f"WARNING:handler:Linear label not found: {m}" for m in missing])
+
+    def test_labels_are_looked_up_again_until_every_one_is_found(self):
+        linear = FakeLinear(labels=[label("report", "Problem report")])
+        with linear_env(linear):
+            with self.assertLogs(handler.logger, "WARNING") as logs:
+                call({"category": "bug", "description": "first"})
+            self.assertEqual(logs.output, ["WARNING:handler:Linear label not found: App / Desktop Time"])
+            linear.labels = [label("report", "Problem report"), label("app", "Desktop Time", parent="App")]
+            with self.assertNoLogs(handler.logger):
+                call({"category": "bug", "description": "second"})
+                call({"category": "bug", "description": "third"})
+        self.assertEqual([i.get("labelIds") for i in linear.created()], [["report"], ["report", "app"], ["report", "app"]])
+        self.assertEqual(len(linear.lookups()), 2)
+
+    def test_timeouts_are_short(self):
+        self.assertEqual(handler.LINEAR_TIMEOUT, 4)
+        expected = handler.boto3.client(
+            "ssm", config=Config(connect_timeout=2, read_timeout=3, retries={"max_attempts": 1})
+        )._client_config
+        client = handler.ssm._client_config
+        self.assertEqual((client.connect_timeout, client.read_timeout, client.retries), (2, 3, expected.retries))
+
+    def test_little_time_left_skips_the_ticket(self):
+        for remaining, filed in ((8999, False), (9000, True)):
+            with self.subTest(remaining=remaining):
+                reset()
+                linear = FakeLinear()
+                context = mock.Mock(get_remaining_time_in_millis=mock.Mock(return_value=remaining))
+                watch = self.assertNoLogs(handler.logger) if filed else self.assertLogs(handler.logger, "WARNING")
+                with linear_env(linear) as ssm, watch as logs:
+                    result, sent = call({"category": "bug", "description": PRIVATE}, context=context)
+                self.assertEqual(result["statusCode"], 201)
+                self.assertIsNotNone(sent)
+                self.assertEqual(len(linear.created()), 1 if filed else 0)
+                if not filed:
+                    self.assertEqual(logs.output, ["WARNING:handler:Linear ticket skipped: 8999 ms remaining"])
+                    for line in logs.output:
+                        self.assertNotIn(LINEAR_KEY, line)
+                        self.assertNotIn(PRIVATE, line)
+                    ssm.get_parameter.assert_not_called()
+                    self.assertEqual(linear.requests, [])
+
+    def test_not_configured_with_little_time_left_logs_nothing(self):
+        linear = FakeLinear()
+        context = mock.Mock(get_remaining_time_in_millis=mock.Mock(return_value=5000))
+        with linear_env(linear, parameter="") as ssm, self.assertNoLogs(handler.logger):
+            self.assertEqual(call({"category": "bug", "description": "x"}, context=context)[0]["statusCode"], 201)
+        ssm.get_parameter.assert_not_called()
+        context.get_remaining_time_in_millis.assert_not_called()
+        self.assertEqual(linear.requests, [])
 
     def test_a_failure_still_answers_201_and_logs_only_class_and_status(self):
         secret = f"{LINEAR_KEY} {PRIVATE}"

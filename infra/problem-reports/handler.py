@@ -27,6 +27,7 @@ import urllib.request
 from email.message import EmailMessage
 
 import boto3
+from botocore.config import Config
 
 REPORT_TO = os.environ["REPORT_TO"]
 REPORT_FROM = os.environ["REPORT_FROM"]
@@ -48,7 +49,11 @@ HOURLY_MAX = 20
 _sent = []
 
 LINEAR_URL = "https://api.linear.app/graphql"
-LINEAR_TIMEOUT = 10
+LINEAR_TIMEOUT = 4
+# Parameter Store answers fast or not at all; one try, so the ticket never holds the function long.
+SSM_CONFIG = Config(connect_timeout=2, read_timeout=3, retries={"max_attempts": 1})
+# Under this much time left (Parameter Store and two Linear calls at most), the ticket is skipped.
+LINEAR_MIN_REMAINING_MS = 9000
 # Parameter Store name of the Linear API key (a SecureString); unset, no ticket is filed.
 LINEAR_KEY_PARAMETER = os.environ.get("LINEAR_KEY_PARAMETER", "")
 LINEAR_TEAM_KEY = os.environ.get("LINEAR_TEAM_KEY", "LAW") or "LAW"
@@ -64,10 +69,11 @@ LINEAR_TARGET_QUERY = """query($teamKey: String!, $names: [String!]!) {
 LINEAR_CREATE = "mutation($input: IssueCreateInput!) { issueCreate(input: $input) { success issue { id } } }"
 
 ses = boto3.client("sesv2")
-ssm = boto3.client("ssm")
+ssm = boto3.client("ssm", config=SSM_CONFIG)
 logger = logging.getLogger(__name__)
 
-# Kept for the life of the container: the key (None when not configured) and team key -> (team id, label ids).
+# Kept for the life of the container: the key (None when not configured) and team key -> (team id, label ids),
+# the latter only once every label was found.
 _UNSET = object()
 _linear_key = _UNSET
 _linear_target = {}
@@ -179,7 +185,8 @@ def linear(key, query, variables):
 
 
 def linear_target(key):
-    """The team's id and the ids of the labels found, looked up by name once a container; labels are never made."""
+    """The team's id and the ids of the labels found, looked up by name; labels are never made. Kept for the
+    container once every label is found; with one missing, the next report looks them up again."""
     if LINEAR_TEAM_KEY not in _linear_target:
         data = linear(key, LINEAR_TARGET_QUERY, {"teamKey": LINEAR_TEAM_KEY, "names": [LINEAR_LABEL_REPORT, LINEAR_LABEL_APP]})
         teams = (data.get("teams") or {}).get("nodes") or []
@@ -205,6 +212,8 @@ def linear_target(key):
                 label_ids.append(label["id"])
             else:
                 logger.warning("Linear label not found: %s", name)
+        if not (report and app):
+            return team_id, label_ids
         _linear_target[LINEAR_TEAM_KEY] = (team_id, label_ids)
     return _linear_target[LINEAR_TEAM_KEY]
 
@@ -225,7 +234,15 @@ def build_ticket(report):
     return title, "\n\n".join(sections)
 
 
-def file_linear_ticket(report):
+def file_linear_ticket(report, context=None):
+    if not LINEAR_KEY_PARAMETER or _linear_key is None:
+        return
+    remaining = getattr(context, "get_remaining_time_in_millis", None)
+    if callable(remaining):
+        remaining_ms = remaining()
+        if remaining_ms < LINEAR_MIN_REMAINING_MS:
+            logger.warning("Linear ticket skipped: %d ms remaining", remaining_ms)
+            return
     key = linear_key()
     if not key:
         return
@@ -239,7 +256,7 @@ def file_linear_ticket(report):
         raise LinearError(200)
 
 
-def handler(event, _context):
+def handler(event, context):
     method = event.get("requestContext", {}).get("http", {}).get("method")
     if method != "POST":
         return reply(405, {"error": "POST only"})
@@ -262,7 +279,7 @@ def handler(event, _context):
         Content={"Raw": {"Data": message.as_bytes()}},
     )
     try:
-        file_linear_ticket(report)
+        file_linear_ticket(report, context)
     except Exception as err:  # the email went; the ticket is a convenience
         response = getattr(err, "response", None)
         meta = (response.get("ResponseMetadata") or {}) if isinstance(response, dict) else {}
