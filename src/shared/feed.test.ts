@@ -68,6 +68,47 @@ describe("importing a feed page", () => {
         validate(w);
     });
 
+    it("gives a browser sitting Kiwi's feed brought in first the pictures the extension hands over later", () => {
+        const w = connected();
+        Object.assign(w.preferences, { captureEnabled: true, captureScreenshots: true });
+        expect(importFeed(w, page([row()]), NOW)).toBe(1);
+        const fed = w.activities[0];
+        const shot = (s: number) => `00000000-0000-4000-8000-000000000009-${at(s)}.jpg`;
+        // The same sitting over the bridge: no second row, and the pictures taken inside its time are now its own.
+        expect(ingestBrowserSegment(w, { id: "seg-1", startedAt: iso(0), endedAt: iso(600), url: "https://docs.example.com/acme" }, [shot(5), shot(300), shot(900)])).toBe(fed);
+        expect(w.activities).toEqual([fed]);
+        expect(fed).toMatchObject({ origin: "browser", originRef: "seg-1", disposition: "pending", screenshots: [shot(5), shot(300)] });
+        // Handed over again, nothing changes: the pictures it has stand.
+        expect(ingestBrowserSegment(w, { id: "seg-1", startedAt: iso(0), endedAt: iso(600), url: "https://docs.example.com/acme" }, [shot(7)])).toBeNull();
+        expect(fed.screenshots).toEqual([shot(5), shot(300)]);
+        validate(w);
+
+        // Not with screenshots off, and not onto a row a person already reviewed.
+        const off = connected();
+        off.preferences.captureEnabled = true;
+        importFeed(off, page([row()]), NOW);
+        expect(ingestBrowserSegment(off, { id: "seg-1", startedAt: iso(0), endedAt: iso(600), url: "https://docs.example.com/acme" }, [shot(5)])).toBeNull();
+        expect(off.activities[0].screenshots).toBeUndefined();
+        const reviewed = connected();
+        Object.assign(reviewed.preferences, { captureEnabled: true, captureScreenshots: true });
+        importFeed(reviewed, page([row()]), NOW);
+        dismissActivities(reviewed, [reviewed.activities[0].id], at(700));
+        expect(ingestBrowserSegment(reviewed, { id: "seg-1", startedAt: iso(0), endedAt: iso(600), url: "https://docs.example.com/acme" }, [shot(5)])).toBeNull();
+        expect(reviewed.activities[0].screenshots).toBeUndefined();
+
+        // Time this computer captured takes its part of the row whenever it is clipped, and the pictures taken in that
+        // part go with it: some when part of the row is left, all when none is.
+        fed.screenshots = [shot(5), shot(300), shot(500)];
+        w.activities.push(local({ startedAt: iso(100), endedAt: iso(400) }));
+        clipImported(w, NOW);
+        expect(fed).toMatchObject({ disposition: "pending", screenshots: [shot(5), shot(500)] });
+        w.activities.push(local({ startedAt: iso(0), endedAt: iso(600) }));
+        clipImported(w, NOW);
+        expect(fed).toMatchObject({ disposition: "dismissed" });
+        expect(fed.screenshots).toBeUndefined();
+        validate(w);
+    });
+
     it("does not bring that sitting in after its row was reviewed and pruned, or when a call took all of it", () => {
         const w = connected();
         w.preferences.captureEnabled = true;

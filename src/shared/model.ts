@@ -1731,7 +1731,8 @@ function pageAddress(raw: unknown): { url: string; host: string } | null {
  * changed) while capture is off, while the extension's pages are a private app (`EXTENSION_BROWSER_OWNER_ID` among
  * the exclusions: no title, address, screenshot or time is taken), for a sitting that does not check out, and for
  * one already decided, whether it came over the bridge before (`extReceipts`, which outlives the row) or through
- * Kiwi's feed (its receipt outlives the row too), so a replay never brings reviewed time back. A call this computer
+ * Kiwi's feed (its receipt outlives the row too), so a replay never brings reviewed time back. The one thing a sitting
+ * the feed brought in first still takes is its pictures (`shotsOntoFed`: that row is then what is returned). A call this computer
  * captured at the same time keeps its time: the sitting is what is left of it (`sittings`), its screenshots only
  * those taken in what is left, and a sitting wholly under a call is recorded as decided and not taken. `shotNames`
  * are screenshot files already in the screenshots folder under `activityID`; they and a `shotError` are kept only
@@ -1745,7 +1746,11 @@ export function ingestBrowserSegment(w: Workspace, seg: BrowserSegmentInput, sho
     if (!(length > 0) || length > EXT_SEGMENT_MAX_MS) return null;
     const page = pageAddress(seg.url);
     if (!page) return null;
-    if (w.extReceipts?.[seg.id] || w.activities.some((a) => a.extSegmentID === seg.id || (a.origin === "browser" && a.originRef === seg.id)) || w.feed?.receipts[`browser:${seg.id}`]) return null;
+    if (w.extReceipts?.[seg.id] || w.activities.some((a) => a.extSegmentID === seg.id)) return null;
+    // Kiwi's feed brought this sitting in first: it stays the one row, and takes the pictures the feed never carries.
+    const fed = w.activities.find((a) => a.origin === "browser" && a.originRef === seg.id);
+    if (fed) return shotsOntoFed(w, fed, shotNames);
+    if (w.feed?.receipts[`browser:${seg.id}`]) return null;
     // A call counts wherever the focus is, so the page behind it is not counted again.
     const calls = [
         ...w.activities.filter((a) => !a.origin && !!callApp(a.ownerID)).flatMap(intervals),
@@ -1767,6 +1772,20 @@ export function ingestBrowserSegment(w: Workspace, seg: BrowserSegmentInput, sho
     if (shotError) a.shotError = shotError;
     w.activities.push(a);
     return a;
+}
+
+/**
+ * The extension's pictures of a browser sitting that Kiwi's feed brought in before the extension handed it over: put
+ * on that row while it still waits for review and has none, only those taken inside the time the row still holds
+ * (this computer's own time may have clipped it). Null, and nothing changed, otherwise: the caller deletes the files.
+ */
+function shotsOntoFed(w: Workspace, fed: Activity, shotNames: readonly string[]): Activity | null {
+    if (w.preferences.captureScreenshots !== true || fed.disposition !== "pending" || fed.screenshots?.length) return null;
+    const held = intervals(fed);
+    const shots = [...new Set(shotNames.filter(isScreenshotName))].filter((name) => { const t = screenshotTime(name); return held.some((i) => t >= ms(i.startedAt) && t <= ms(i.endedAt)); }).slice(0, SCREENSHOTS_MAX);
+    if (!shots.length) return null;
+    fed.screenshots = shots;
+    return fed;
 }
 
 /**

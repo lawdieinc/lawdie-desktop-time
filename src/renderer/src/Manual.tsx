@@ -1,8 +1,9 @@
 import { useRef, useState, type ReactNode } from "react";
-import type { Activity, Workspace } from "@shared/model";
+import type { Activity, Interval, Workspace } from "@shared/model";
 import { clock, keepBounds, timeValue } from "@shared/format";
 import { hoursText, hr } from "@shared/billingMode";
-import { knownMatters } from "@shared/matters";
+import { knownMatters, sittingLines } from "@shared/matters";
+import { SittingsToggle } from "./ui";
 import { NOTE_MAX } from "@shared/manual";
 
 /* Time put in or corrected by hand (src/shared/manual.ts): hours typed on a row or an entry, a sitting's start and
@@ -56,15 +57,34 @@ export function TimeEdit({ a, notify }: { a: Activity; notify: (text: string) =>
             <input type="time" value={end} aria-label="End" title="When this sitting ended." onChange={(e) => setEnd(e.target.value)} />
             <button type="submit" className="link" disabled={!start || !end} title="Save these times.">Save</button>
             <button type="button" className="link muted" title="Leave the times as they were." onClick={() => setEditing(false)}>Cancel</button>
+            {/* 2026-12-31: "needs a Delete option" for a sitting that should not be there at all, rather than editing it. */}
+            <button type="button" className="link danger" title="Take this sitting out of review without keeping it. The rest of the row stays." onClick={() => void window.lawdie.dismissActivity(a.id).then((ok) => { if (!ok) notify(SAVE_FAILED); })}>Delete</button>
         </form>
     );
 }
 
-/** Each sitting's times, to change in place. */
+/** Sittings under a minute apart, read as one time; press it for each sitting's own times, to change or delete one. */
+function JoinedTimes({ line, notify }: { line: Interval & { of: Activity[] }; notify: (text: string) => void }): ReactNode {
+    const [open, setOpen] = useState(false);
+    if (open) return <>{line.of.map((a) => <TimeEdit key={a.id} a={a} notify={notify} />)}</>;
+    return <button type="button" className="time-edit small" title={`${line.of.length} sittings under a minute apart. Press for each one's times.`} onClick={() => setOpen(true)}>{clock(line.startedAt)}–{clock(line.endedAt)}</button>;
+}
+
+/**
+ * The sittings' times, to change in place. As lines that say something (`sittingLines`, 2026-12-31: "2:56–2:56" three
+ * times over): a sitting on its own is the control, sittings under a minute apart read as one time, and one that
+ * starts and ends in a minute is not listed. More than one line is folded away until asked for.
+ */
 export function SittingTimes({ acts, notify }: { acts: readonly Activity[]; notify: (text: string) => void }): ReactNode {
-    const list = [...acts].sort((x, y) => Date.parse(x.startedAt) - Date.parse(y.startedAt));
-    if (!list.some(timesEditable)) return null;
-    return <div className="sitting-times">{list.map((a) => <TimeEdit key={a.id} a={a} notify={notify} />)}</div>;
+    const [open, setOpen] = useState(false);
+    if (!acts.some(timesEditable)) return null;
+    const lines = sittingLines(acts);
+    if (!lines.length) return null;
+    const times = <div className="sitting-times">{lines.map((l) => l.of.length === 1
+        ? <TimeEdit key={l.of[0].id} a={l.of[0]} notify={notify} />
+        : <JoinedTimes key={l.of[0].id} line={l} notify={notify} />)}</div>;
+    if (lines.length === 1) return times;
+    return <><div><SittingsToggle label={`${lines.length} times`} open={open} what="when each sitting started and ended" onClick={() => setOpen((o) => !o)} /></div>{open && times}</>;
 }
 
 const dayKey = (t: number): string => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };

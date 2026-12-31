@@ -4,7 +4,7 @@ import {
     recover, saveEntry, seconds, secondsWithin, startTimer, stopTimer, stretchSpan, stretchesOf, syncBatches, syncRequest, validate, WorkspaceError, type Activity, type TimeEntry, type Workspace,
     MANUAL_OWNER_ID,
 } from "./model";
-import { applyDrafts, applyInsights, applyMatters, captureHint, describeItem, draftRequest, staleRows, foldBriefSittings, inboxOf, insightRequest, knownMatters, matterRequest, sittingLine, toReview } from "./matters";
+import { applyDrafts, applyInsights, applyMatters, captureHint, describeItem, draftRequest, staleRows, foldBriefSittings, inboxOf, insightRequest, knownMatters, lineSittings, matterRequest, sittingLine, sittingLines, toReview } from "./matters";
 import { existingMatter, keepSeparate, keptMatch, markActivityTrigger, mergeIntoEntry, renameMatterNamed, describeActivities, descriptionOf, draftOf, IDLE_FLAG_SECONDS, endedText, idleSeconds, PERSONAL, SCHEMA_VERSION, SCREEN_TEXT_MAX, archiveProject, screenRecordingAttempt, cleanDocument, cleanScreenText, redact, mergeProjects, parseScreenText, setMatter, setScreenshotError, updateProject } from "./model";
 import { duration, keepBounds } from "./format";
 import { activeCall, callApp, parseMacRecording, parseWindowsRecording } from "./calls";
@@ -1261,6 +1261,43 @@ describe("an item inside a matter's row", () => {
             { kind: "item", item: item("long", 40, 200) },
             { kind: "item", item: item("b3", 210, 225) },
         ]);
+    });
+
+    it("lists a row's times as lines that say something: near sittings as one, none that starts and ends in a minute", () => {
+        const span = (start: number, end: number) => ({ startedAt: iso(start), endedAt: iso(end) });
+        const lines = (items: { startedAt: string; endedAt: string }[]) => sittingLines(items).map(({ startedAt, endedAt }) => ({ startedAt, endedAt }));
+        // iso(0) is 40 s into its minute. Three sittings inside one minute printed as the same line three times.
+        expect(lines([span(0, 5), span(8, 12), span(14, 18)])).toEqual([]);
+        // Under a minute apart they are one line, in any order given; a minute or more apart they stay two.
+        expect(lines([span(100, 200), span(20, 90), span(260, 400)])).toEqual([span(20, 200), span(260, 400)]);
+        expect(lines([span(20, 200), span(259, 400)])).toEqual([span(20, 400)]);
+        expect(lines([span(20, 90), span(150, 400)])).toEqual([span(20, 90), span(150, 400)]);
+        // Brief sittings that together cross a minute are a line; one alone inside its minute is not listed.
+        expect(lines([span(0, 15), span(30, 45), span(600, 610), span(1200, 1500)])).toEqual([span(0, 45), span(1200, 1500)]);
+        expect(lines([])).toEqual([]);
+        // A line names the sittings it stands for, so one sitting alone can still be a control.
+        const [a, b, c] = [activity({ id: "a", startedAt: iso(20), endedAt: iso(90) }), activity({ id: "b", startedAt: iso(100), endedAt: iso(200) }), activity({ id: "c", startedAt: iso(600), endedAt: iso(900) })];
+        expect(sittingLines([c, a, b]).map((l) => l.of.map((x) => x.id))).toEqual([["a", "b"], ["c"]]);
+    });
+
+    it("says which sittings a listed line stands for, and none when a sitting reaches past it", () => {
+        const a = activity({ id: "a", startedAt: iso(20), endedAt: iso(90) });
+        const b = activity({ id: "b", startedAt: iso(100), endedAt: iso(200) });
+        const far = activity({ id: "far", startedAt: iso(600), endedAt: iso(900) });
+        const line = { startedAt: iso(20), endedAt: iso(200) };
+        expect(lineSittings(line, [a, b, far])).toEqual(["a", "b"]);
+        // The line was trimmed inside a sitting (the times narrowed, idle left out): dismissing it would take more than the line.
+        expect(lineSittings({ startedAt: iso(20), endedAt: iso(150) }, [a, b, far])).toBeNull();
+        const twice = activity({ id: "twice", startedAt: iso(20), endedAt: iso(900), sittings: [{ startedAt: iso(20), endedAt: iso(90) }, { startedAt: iso(600), endedAt: iso(900) }] });
+        expect(lineSittings({ startedAt: iso(20), endedAt: iso(90) }, [twice])).toBeNull();
+        expect(lineSittings({ startedAt: iso(300), endedAt: iso(400) }, [a, b, far])).toBeNull();
+        // A sitting between two parts of a joined line, left out of the row (already kept), is not the line's to dismiss.
+        const [x, y, z] = [activity({ id: "x", startedAt: iso(0), endedAt: iso(120) }), activity({ id: "y", startedAt: iso(120), endedAt: iso(150) }), activity({ id: "z", startedAt: iso(150), endedAt: iso(270) })];
+        const [joined] = sittingLines([{ startedAt: iso(0), endedAt: iso(120) }, { startedAt: iso(150), endedAt: iso(270) }]);
+        expect(joined).toMatchObject({ startedAt: iso(0), endedAt: iso(270), seconds: 240 }); // the time worked, not the 270 s the line spans
+        expect(lineSittings(joined, [x, y, z])).toEqual(["x", "z"]);
+        // One sitting with its middle already kept: both parts are its own, and dismissing takes the kept middle too.
+        expect(lineSittings(joined, [activity({ id: "whole", startedAt: iso(0), endedAt: iso(270) }), z])).toBeNull();
     });
 
     it("says what it was, when, where the time went and idle, with some of its text apart", () => {

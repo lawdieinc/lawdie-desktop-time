@@ -1,5 +1,5 @@
 /** Imported evidence, durable receipts and matter links. No IO or Electron. */
-import { WorkspaceError, clipSittings, intervals, isPersonal, projectNamed, uuid, type Activity, type Interval, type Project, type Workspace } from "./model";
+import { WorkspaceError, clipSittings, intervals, isPersonal, projectNamed, screenshotTime, uuid, type Activity, type Interval, type Project, type Workspace } from "./model";
 
 export type SourceKind = "browser" | "chat" | "email";
 export type SourceRef = { kind: SourceKind; id: string; account: string; intervals: Interval[] };
@@ -132,6 +132,11 @@ export function clipImported(w: Workspace, now: number): void {
     for (const [id, remaining] of importedRemaining(w, now)) {
         const a = byID.get(id)!;
         a.sittings = remaining;
+        // Its pictures (a browser row's, from the extension) go with the time they were taken in.
+        if (a.screenshots) {
+            const left = a.screenshots.filter((name) => remaining.some((i) => screenshotTime(name) >= date(i.startedAt) && screenshotTime(name) <= date(i.endedAt)));
+            if (left.length) a.screenshots = left; else delete a.screenshots;
+        }
         if (!remaining.length) {
             a.disposition = "dismissed";
             const receipt = w.feed?.receipts[keyOf(a.sourceKind!, a.originRef!)];

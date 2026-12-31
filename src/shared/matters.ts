@@ -332,6 +332,38 @@ export function foldBriefSittings<T extends Interval>(items: readonly T[], isBri
     return out;
 }
 
+const MINUTE_MS = 60_000;
+
+/**
+ * A row's sittings as the lines of times a screen lists, which it prints to the minute: sittings under a minute apart
+ * are one line, and a line that would start and end in the same minute is not listed (2026-12-31: "2:56–2:56" three
+ * times over told nobody anything). Each line names what it stands for (`of`) and how long that was (`seconds`: the
+ * time worked, not the line's length, which has the gaps in it). For showing only; what is kept is still every sitting.
+ */
+export function sittingLines<T extends Interval>(items: readonly T[]): (Interval & { of: T[]; seconds: number })[] {
+    const out: (Interval & { of: T[]; seconds: number })[] = [];
+    for (const i of [...items].sort((a, b) => ms(a.startedAt) - ms(b.startedAt))) {
+        const last = out[out.length - 1];
+        const seconds = (ms(i.endedAt) - ms(i.startedAt)) / 1000;
+        if (last && ms(i.startedAt) - ms(last.endedAt) < MINUTE_MS) { last.of.push(i); last.seconds += seconds; if (ms(i.endedAt) > ms(last.endedAt)) last.endedAt = i.endedAt; }
+        else out.push({ startedAt: i.startedAt, endedAt: i.endedAt, of: [i], seconds });
+    }
+    return out.filter((i) => Math.floor(ms(i.startedAt) / MINUTE_MS) !== Math.floor(ms(i.endedAt) / MINUTE_MS));
+}
+
+/**
+ * The sittings one listed line stands for, by id, so the line can be dismissed: null when there is none, or when one
+ * of them has time outside the line (the times were narrowed, idle left out), since dismissing takes the whole sitting.
+ * A joined line is judged part by part (`of`): a sitting between two parts that shares no time with either is not the
+ * line's, and one that spans two parts has time between them that was left out of the row (already kept), so no dismiss.
+ */
+export function lineSittings(line: Interval & { of?: readonly Interval[] }, sittings: readonly Activity[]): string[] | null {
+    const parts = line.of ?? [line];
+    const within = (i: Interval): boolean => parts.some((p) => ms(i.startedAt) >= ms(p.startedAt) && ms(i.endedAt) <= ms(p.endedAt));
+    const touching = sittings.filter((a) => intervals(a).some((i) => parts.some((p) => ms(i.startedAt) < ms(p.endedAt) && ms(i.endedAt) > ms(p.startedAt))));
+    return touching.length && touching.every((a) => intervals(a).every(within)) ? touching.map((a) => a.id) : null;
+}
+
 /** What the inbox asks a person to review: matter groups and the stretches outside them. */
 export const toReview = (activities: readonly Activity[]): number => { const i = inboxOf(activities); return i.groups.length + i.stretches.length; };
 

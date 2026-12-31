@@ -102,7 +102,7 @@ export class ExtensionInbox {
                 const changed = this.store.change((w) => {
                     kept = [];
                     const a = ingestBrowserSegment(w, payload, written, activityID);
-                    if (a) { kept = a.screenshots ?? []; clipImported(w, Date.now()); }
+                    if (a) { clipImported(w, Date.now()); kept = a.screenshots ?? []; } // after clipping, which drops the pictures of time a row lost
                 });
                 // Refused or not saved: nothing was taken in, and the files wait in the inbox for the next pass.
                 if (!changed) { kept = []; saveFailed = true; }

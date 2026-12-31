@@ -875,3 +875,20 @@ it: role limited to that SES identity, 365-day log group, Vanta tags, two at a t
 recipient is fixed in the function, never taken from the request; a report must carry the app key `PROBLEM_REPORT_KEY` in
 `x-lawdie-key` (the function holds its hash, set by `deploy.sh`; 0.19.0 sends none and is refused); at most `HOURLY_MAX` (20) reports an hour per container,
 then 429).
+2026-12-31, on main, not released: four things from the Time Capture meeting. **Times that say something**: a row's
+sittings are stored to the second and printed to the minute, so a row read "2:56–2:56" three times over and the same line
+twice. `sittingLines()` (matters.ts, tested in `model.test.ts`) is the one way times are listed now: sittings under a minute
+apart read as one line, and a line that starts and ends in a minute is not listed (the Edit time dialog, an unfolded row's
+`SittingTimes`, Kept). In the dialog and on a row, more than one line is folded behind "N times" until asked for. For showing only: what is kept is
+still every sitting. A line shows the time worked, not its length. On a row, pressing a joined line gives each sitting's
+own times back. A line that is whole sittings (`lineSittings()`, judged part by part) can be dismissed from the dialog. **Delete**: the Edit
+time dialog deletes the whole row (asks first), the inline time editor one sitting (does not ask); both are a dismiss, so
+the time is under Activity → Dismissed. **Search jump**: `reveal()` (Search.tsx) waits until the target has held its place
+for two frames, then scrolls once, smoothly; it used to scroll while the screen was still drawing. It waits on animation
+frames, which a hidden window does not run. **Delegated tab**: delegated work has its own Activity tab (shown when
+`followDelegations` is on or there is any), to answer first, answered below; it no longer sits in To review, and the
+sidebar count still counts it. **Pictures on a fed browser row**: when Kiwi's feed brought a browser sitting in before the
+extension handed it over, `ingestBrowserSegment` returned null and the inbox deleted the pictures; `shotsOntoFed()` now puts
+them on the feed's row (pending, screenshots on, none yet; tested in `feed.test.ts`), and `clipImported()` drops an
+imported row's pictures of time it loses to a call. Seen through the harness and the
+DevTools protocol on scratch workspaces. No What's new entry yet: add one with the release.

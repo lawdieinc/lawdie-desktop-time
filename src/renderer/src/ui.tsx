@@ -49,3 +49,13 @@ export function CopyButton({ text, what, label = "Copy", className = "quiet", ic
             onClick={(e) => { e.stopPropagation(); void window.lawdie.copyText(text).then(() => setDone(true)); }}>{icon ? <Icon name={done ? "check" : "copy"} /> : done ? "Copied" : label}</button>
     );
 }
+
+/** "6 sittings ▾": the count is the control that opens them. */
+export function SittingsToggle({ label, open, onClick, what = "the sittings" }: { label: string; open: boolean; onClick: () => void; what?: string }): ReactNode {
+    return (
+        <button type="button" className={"sittings-toggle" + (open ? " open" : "")} aria-expanded={open} title={`${open ? "Hide" : "Show"} ${what}.`} onClick={onClick}>
+            {label}
+            <svg width="9" height="6" viewBox="0 0 9 6" aria-hidden="true"><path d="M0.6 1.2h7.8L4.5 5.2z" fill="currentColor" /></svg>
+        </button>
+    );
+}

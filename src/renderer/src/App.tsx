@@ -5,7 +5,7 @@ import type { ActivityTrigger, SittingSummary } from "@shared/model";
 import { defaultDelegationDescription, type DelegatedChain } from "@shared/delegations";
 import { importedRemaining } from "@shared/feed";
 import { IDLE_FLAG_SECONDS, MATTER_MAX, NOISE_SECONDS, existingMatter, isPersonal, ADMIN, descriptionOf, draftOf, keptMatch, sameDayEntry, endedText, idleSeconds, PERSONAL, SCREEN_TEXT_MAX, TEXT_SIZES, screenshotTime, STRETCH_GAP_MS, intervals, seconds as entrySeconds, secondsWithin, type Activity, type DraftSource, type Interval, type PrivateStretch, type ClientRulebook, type KeepInput, type Project, type Stretch, type TimeEntry, type Workspace } from "@shared/model";
-import { captureHint, describeItem, foldBriefSittings, hasUsefulContext, inboxOf, knownMatters, matterStretch, sittingLine, toReview, type MatterGroup } from "@shared/matters";
+import { captureHint, describeItem, foldBriefSittings, hasUsefulContext, inboxOf, knownMatters, lineSittings, matterStretch, sittingLine, sittingLines, toReview, type MatterGroup } from "@shared/matters";
 import { SUMMARY_MIN_SECONDS } from "@shared/summaries";
 import { MATTER_ORDERS, matterOrderOf, matterUse, orderMatters, type MatterOrder } from "@shared/matterOrder";
 import { DESTINATION_LABELS, PRODUCTS, destinationLabel, pairHint, productsFor, type Destination, type Product } from "@shared/kiwi";
@@ -26,7 +26,7 @@ import { firstOf, inDateRange, lastOf, monthOf, periodRange, prevMonth, type Per
 import wordmark from "../../../resources/brand/lawdie-wordmark.png";
 
 import mark from "../../../resources/brand/lawdie-mark.png";
-import { CopyButton, Empty, Heading, Icon, Panel, Setting, Toggle, useKept } from "./ui";
+import { CopyButton, Empty, Heading, Icon, Panel, Setting, SittingsToggle, Toggle, useKept } from "./ui";
 import { Tour, Welcome } from "./Onboarding";
 import { WhatsNew } from "./WhatsNew";
 import { ReportProblem } from "./Report";
@@ -508,7 +508,7 @@ const PAGE_ROWS = 50;
 const ActivityView = memo(ActivityScreen);
 
 function ActivityScreen({ w, state, today, tutorial = null, focus = null, onFocused = () => undefined }: { w: Workspace; state: AppState; today: string; tutorial?: Tutorial | null; focus?: Focus<"activity"> | null; onFocused?: () => void }): ReactNode {
-    const [filter, setFilter] = useKept<"pending" | "kept" | "dismissed" | "all">("activity.filter", "pending");
+    const [filter, setFilter] = useKept<"pending" | "delegated" | "kept" | "dismissed" | "all">("activity.filter", "pending");
     const [period, setPeriod] = useKept<PeriodPreset>("activity.period", "all");
     const [from, setFrom] = useKept("activity.from", () => firstOf(prevMonth(monthOf(today))));
     const [to, setTo] = useKept("activity.to", () => lastOf(prevMonth(monthOf(today))));
@@ -609,12 +609,19 @@ function ActivityScreen({ w, state, today, tutorial = null, focus = null, onFocu
         } finally { setApproving(false); }
     };
     const edit = (r: ReviewRow, fallback: string): void => setReviewing({ stretch: r.stretch, matter: r.matter, description: descriptionOf(r.sittings)?.text ?? fallback });
-    const pendingDelegations = useMemo(() => (w.delegations?.list ?? []).filter((d) => d.status === "pending" && (period === "all" || inDateRange(d.sentAt, dateRange))), [w.delegations, period, dateRange]);
+    // Delegated emails have a tab of their own (2026-12-31: they cluttered To review), offered once the switch is on or there is one to show.
+    const delegations = useMemo(() => (w.delegations?.list ?? []).filter((d) => period === "all" || inDateRange(d.sentAt, dateRange)), [w.delegations, period, dateRange]);
+    // In the order picked: by when it was sent, or by who it was delegated to. An email has no length, so "Longest first" leaves them as they came.
+    const delegationKey = (d: (typeof delegations)[number]): { at: string; seconds: number; name: string } => ({ at: d.sentAt, seconds: 0, name: d.delegate.name || d.delegate.email });
+    const pendingDelegations = useMemo(() => sortBy(delegations.filter((d) => d.status === "pending"), sort, delegationKey), [delegations, sort]); // eslint-disable-line react-hooks/exhaustive-deps
+    const answeredDelegations = useMemo(() => sortBy(delegations.filter((d) => d.status !== "pending"), sort, delegationKey), [delegations, sort]); // eslint-disable-line react-hooks/exhaustive-deps
+    const hasDelegated = !!w.preferences.followDelegations || (w.delegations?.list.length ?? 0) > 0;
+    useEffect(() => { if (filter === "delegated" && !hasDelegated) setFilter("pending"); }, [filter, hasDelegated]); // eslint-disable-line react-hooks/exhaustive-deps
     const current = w.currentActivity;
     const shortSeconds = visibleShort.reduce((n, st) => n + st.seconds, 0);
     const suppressedSeconds = visibleSuppressed.reduce((n, st) => n + st.seconds, 0);
     const gapMinutes = Math.round(STRETCH_GAP_MS / 60_000);
-    const count = filter === "pending" ? [visibleGroups.length ? `${visibleGroups.length} ${visibleGroups.length === 1 ? "matter" : "matters"}` : "", visibleStretches.length || (!visibleGroups.length && !pendingDelegations.length) ? `${visibleStretches.length} ${visibleStretches.length === 1 ? "stretch" : "stretches"}` : "", pendingDelegations.length ? `${pendingDelegations.length} delegated` : ""].filter(Boolean).join(" · ") : filter === "kept" ? `${kept.length} entries` : `${raw.length} sittings`;
+    const count = filter === "pending" ? [visibleGroups.length ? `${visibleGroups.length} ${visibleGroups.length === 1 ? "matter" : "matters"}` : "", visibleStretches.length || !visibleGroups.length ? `${visibleStretches.length} ${visibleStretches.length === 1 ? "stretch" : "stretches"}` : ""].filter(Boolean).join(" · ") : filter === "delegated" ? `${pendingDelegations.length} to answer` : filter === "kept" ? `${kept.length} entries` : `${raw.length} sittings`;
     return (
         <>
             <div className="row between">
@@ -642,10 +649,10 @@ function ActivityScreen({ w, state, today, tutorial = null, focus = null, onFocu
             <ExpiringCallout w={w} now={Date.now()} onShowOldest={() => { setFilter("pending"); setPeriod("all"); setSort("oldest"); setShown(PAGE_ROWS); }} />
             <div className="row between">
                 <div className="segmented" role="tablist">
-                    {(["pending", "kept", "dismissed", "all"] as const).map((f) => <button key={f} type="button" role="tab" aria-selected={filter === f} className={filter === f ? "active" : ""} title={{ pending: "Show the activity you have not reviewed yet.", kept: "Show the time you kept.", dismissed: "Show the activity you dismissed.", all: "Show every captured sitting." }[f]} onClick={() => { setFilter(f); setShown(PAGE_ROWS); }}>{{ pending: "To review", kept: "Kept", dismissed: "Dismissed", all: "All" }[f]}</button>)}
+                    {(["pending", "delegated", "kept", "dismissed", "all"] as const).filter((f) => f !== "delegated" || hasDelegated).map((f) => <button key={f} type="button" role="tab" aria-selected={filter === f} className={filter === f ? "active" : ""} title={{ pending: "Show the activity you have not reviewed yet.", delegated: "Show the emails a colleague sent for you, to keep as time or dismiss.", kept: "Show the time you kept.", dismissed: "Show the activity you dismissed.", all: "Show every captured sitting." }[f]} onClick={() => { setFilter(f); setShown(PAGE_ROWS); }}>{{ pending: "To review", delegated: pendingDelegations.length ? `Delegated · ${pendingDelegations.length}` : "Delegated", kept: "Kept", dismissed: "Dismissed", all: "All" }[f]}</button>)}
                 </div>
                 <div className="row gap">
-                    <span className="muted small" title={retentionLabel(w, filter).tip}>{count} · {retentionLabel(w, filter).text}</span>
+                    {filter === "delegated" ? <span className="muted small">{count}</span> : <span className="muted small" title={retentionLabel(w, filter).tip}>{count} · {retentionLabel(w, filter).text}</span>}
                     <select value={sort} onChange={(e) => { setSort(e.target.value as SortBy); setShown(PAGE_ROWS); }} aria-label="Sort" title="Change the order of the list.">{(Object.keys(SORTS) as SortBy[]).map((k) => <option key={k} value={k}>{SORTS[k]}</option>)}</select>
                 </div>
             </div>
@@ -674,12 +681,11 @@ function ActivityScreen({ w, state, today, tutorial = null, focus = null, onFocu
                     <>
                         {rows.length > 0 && <ApproveBar rows={rows} selected={selected} approving={approving} onSelect={(ids) => setTicked(new Set(ids))} onApprove={() => void approve(selected)} />}
                         {tutorial && <SampleRow tutorial={tutorial} open={!!open[tutorial.stretch.id] || tourStep === "row"} onToggle={() => toggle(tutorial.stretch.id)} notify={notify} onKeep={() => setReviewing({ stretch: tutorial.stretch, matter: tutorial.sittings[0].matter ?? null, description: tutorial.stretch.draft?.text ?? tutorial.stretch.name })} />}
-                        {!tutorial && visibleGroups.length === 0 && visibleStretches.length === 0 && pendingDelegations.length === 0 && visibleShort.length === 0 && visiblePersonal.length === 0 && (
+                        {!tutorial && visibleGroups.length === 0 && visibleStretches.length === 0 && visibleShort.length === 0 && visiblePersonal.length === 0 && (
                             period === "all"
                                 ? <Empty title="You're all caught up." detail="Enable capture, then work in another app. A stretch of work appears here when you switch apps, lock or sleep the computer, or pause capture." />
                                 : <Empty title="Nothing in this period." detail="No unreviewed activity falls in this date range. Switch to All to review the rest." />
                         )}
-                        {pendingDelegations.map((d) => <DelegationRow key={d.id} w={w} chain={d} byID={byID} />)}
                         {byDay(shownRows, (r) => ("group" in r ? r.group.startedAt : r.stretch.startedAt)).map(([k, list]) => (
                             <div key={k}>
                                 <DayHead at={"group" in list[0] ? list[0].group.startedAt : list[0].stretch.startedAt} total={duration(list.reduce((n, r) => n + ("group" in r ? r.group.seconds : r.stretch.seconds), 0))} />
@@ -740,6 +746,26 @@ function ActivityScreen({ w, state, today, tutorial = null, focus = null, onFocu
                             </>
                         )}
                     </>
+                ) : filter === "delegated" ? (
+                    <>
+                        {delegations.length === 0 && (
+                            period === "all"
+                                ? <Empty title="No delegated emails." detail="When a colleague sends an email for you with you CC'd, it appears here to keep as time or dismiss." />
+                                : <Empty title="Nothing in this period." detail="No delegated emails fall in this date range. Switch to All to see the rest." />
+                        )}
+                        {pendingDelegations.map((d) => <DelegationRow key={d.id} w={w} chain={d} byID={byID} />)}
+                        {answeredDelegations.slice(0, shown).map((d) => (
+                            <div className="activity" key={d.id}>
+                                <span className="app-icon muted" aria-hidden="true">↪</span>
+                                <div className="grow">
+                                    <div className="small strong">{d.subject}</div>
+                                    <div className="muted tiny">{d.delegate.name || d.delegate.email} · {dayLabel(d.sentAt)} {clock(d.sentAt)}</div>
+                                </div>
+                                <span className={"muted small status " + d.status}>{d.status === "kept" ? "Kept" : "Dismissed"}</span>
+                            </div>
+                        ))}
+                        <ShowMore shown={Math.min(shown, answeredDelegations.length)} total={answeredDelegations.length} what="answered emails" {...more} />
+                    </>
                 ) : filter === "kept" ? (
                     kept.length === 0 ? (
                         period === "all"
@@ -755,6 +781,7 @@ function ActivityScreen({ w, state, today, tutorial = null, focus = null, onFocu
                                         total={hr(sumHours(g.entries))} totalTip={g.admin ? "Never billed." : g.project ? "The hours kept on this matter this day." : "Not billed until it has a matter."} project={g.project} />
                                     {g.entries.map((e) => {
                                     const spans = intervals(e);
+                                    const lines = sittingLines(spans);
                                     const first = byID.get(e.activityID as string);
                                     return (
                                         <div key={e.id}>
@@ -765,7 +792,7 @@ function ActivityScreen({ w, state, today, tutorial = null, focus = null, onFocu
                                                     <Shots names={e.screenshots} />
                                                     <div className="muted tiny meta">
                                                         <span>{first ? `${first.app} · ` : ""}{clock(e.startedAt)}–{clock(e.endedAt)}{e.admin ? " · non-billable admin, never billed" : e.billable ? " · billable" : " · not billable"}</span>
-                                                        {spans.length > 1 && <SittingsToggle label={`${spans.length} sittings`} open={!!open[e.id]} onClick={() => toggle(e.id)} />}
+                                                        {lines.length > 0 && spans.length > 1 && <SittingsToggle label={`${spans.length} sittings`} open={!!open[e.id]} onClick={() => toggle(e.id)} />}
                                                     </div>
                                                 </div>
                                                 <HoursEdit hours={entryHours(e)} title={`${timeBlock(e)}.`} onSave={(h) => { if (h !== null) void window.lawdie.editEntry(e.id, { hours: h }); }} />
@@ -773,7 +800,7 @@ function ActivityScreen({ w, state, today, tutorial = null, focus = null, onFocu
                                                 {!e.admin && <CopyButton icon className="quiet icon-btn" text={e.description} what="this entry's narrative" />}
                                                 <button type="button" className="quiet icon-btn delete" aria-label="Delete entry" title="Delete this entry. Its sittings go back to review." onClick={() => { if (confirm(`Delete “${e.description}”? Its sittings go back to review.`)) void window.lawdie.deleteEntry(e.id); }}><Icon name="trash" /></button>
                                             </div>
-                                            {open[e.id] && spans.length > 1 && <Sittings items={spans} />}
+                                            {open[e.id] && lines.length > 0 && spans.length > 1 && <Sittings items={lines} />}
                                             {waiting.get(e.id) && <NewSince rows={waiting.get(e.id)!} entry={e} byID={byID} increment={incrementOf(w.preferences)} />}
                                         </div>
                                     );
@@ -1554,16 +1581,6 @@ function SittingLine({ items, w, prefs = w?.preferences }: { items: readonly Act
 }
 
 
-/** "6 sittings ▾": the count is the control that opens them. */
-function SittingsToggle({ label, open, onClick, what = "the sittings" }: { label: string; open: boolean; onClick: () => void; what?: string }): ReactNode {
-    return (
-        <button type="button" className={"sittings-toggle" + (open ? " open" : "")} aria-expanded={open} title={`${open ? "Hide" : "Show"} ${what}.`} onClick={onClick}>
-            {label}
-            <svg width="9" height="6" viewBox="0 0 9 6" aria-hidden="true"><path d="M0.6 1.2h7.8L4.5 5.2z" fill="currentColor" /></svg>
-        </button>
-    );
-}
-
 const TRIGGER_LABELS: Record<ActivityTrigger, { label: string; tip: string }> = {
     saved: { label: "Saved", tip: "A document save happened during this sitting." },
     composed: { label: "Composed", tip: "You were composing or replying to an email." },
@@ -1578,7 +1595,7 @@ function TriggerTags({ triggers }: { triggers?: readonly ActivityTrigger[] }): R
 /** The sittings inside a stretch or a kept entry as a timeline: each sitting on the rail,
  *  the time away between two of them named, consecutive brief glances folded into one line,
  *  and, while a stretch is still under review, a Dismiss on each that drops it from the stretch. */
-function Sittings({ items, all, prefs, onDismiss, notify }: { items: (Interval & { id?: string; endedBy?: string; endedTo?: string })[]; all?: readonly Activity[]; prefs?: Workspace["preferences"]; onDismiss?: (id: string) => void; notify?: (text: string) => void }): ReactNode {
+function Sittings({ items, all, prefs, onDismiss, notify }: { items: (Interval & { id?: string; endedBy?: string; endedTo?: string; seconds?: number })[]; all?: readonly Activity[]; prefs?: Workspace["preferences"]; onDismiss?: (id: string) => void; notify?: (text: string) => void }): ReactNode {
     const [expandedBrief, setExpandedBrief] = useState<Record<number, boolean>>({});
     const byID = useMemo(() => new Map((all ?? []).map((a) => [a.id, a])), [all]);
     const folded = useMemo(() => foldBriefSittings(items, (item) => {
@@ -1586,7 +1603,7 @@ function Sittings({ items, all, prefs, onDismiss, notify }: { items: (Interval &
         const secs = (Date.parse(item.endedAt) - Date.parse(item.startedAt)) / 1000;
         return !!a && secs < SUMMARY_MIN_SECONDS && !a.summary && !(a.screenshots?.length) && !(a.triggers?.length);
     }), [items, byID]);
-    const renderItem = (i: Interval & { id?: string; endedBy?: string; endedTo?: string }, prev: (Interval & { id?: string; endedBy?: string; endedTo?: string }) | undefined, key: string | number): ReactNode => {
+    const renderItem = (i: Interval & { id?: string; endedBy?: string; endedTo?: string; seconds?: number }, prev: (Interval & { id?: string; endedBy?: string; endedTo?: string }) | undefined, key: string | number): ReactNode => {
         const away = prev ? (Date.parse(i.startedAt) - Date.parse(prev.endedAt)) / 1000 : 0;
         const a = i.id ? byID.get(i.id) : undefined;
         const ended = i.endedBy ? endedText(i, all) : "";
@@ -1605,7 +1622,7 @@ function Sittings({ items, all, prefs, onDismiss, notify }: { items: (Interval &
                             {prefs?.captureScreenshots && !(a.screenshots?.length) && a.shotError && <div className="tiny muted">No screenshot: {a.shotError}</div>}
                         </span>
                     ) : <>{ended && <span className="tiny muted">{ended}</span>}<span className="grow" /></>}
-                    <span className="mono small">{duration((Date.parse(i.endedAt) - Date.parse(i.startedAt)) / 1000)}</span>
+                    <span className="mono small">{duration(i.seconds ?? (Date.parse(i.endedAt) - Date.parse(i.startedAt)) / 1000)}</span>
                     {onDismiss && i.id && <button type="button" className="link sitting-dismiss" title="Drop this sitting from the stretch." onClick={() => onDismiss(i.id as string)}>Dismiss</button>}
                 </div>
             </div>
@@ -1680,6 +1697,27 @@ function KeepSheet({ w, stretch, matter: suggested, initialDescription, projects
         setDescription(next.description); setHoursSet(next.hours); setCodes({ taskCode: next.taskCode, activityCode: next.activityCode }); setBillable(next.billable); setRate(next.hourlyRate);
     };
     const drafted = (text: string, from: string | undefined): { drafted?: DraftSource } => (from && text.trim() === from ? { drafted: "capture" } : {});
+    // The times that make up this row, folded away until asked for (2026-12-31: four lines of them filled the sheet). A line
+    // that is some of the row's sittings, whole, can be dismissed from here; the row is then another row, so the sheet closes.
+    const [timesOpen, setTimesOpen] = useState(false);
+    const times = sittingLines(intervals(preview ?? { startedAt: stretch.startedAt, endedAt: stretch.endedAt })).map((t, n) => {
+        const ids = sample ? null : lineSittings(t, sittings);
+        return ids && ids.length < stretch.activityIDs.length ? { ...t, id: String(n), ids } : t;
+    });
+    const listsTimes = (stretch.sittings > 1 || (left?.length ?? 0) > 1 || alreadyKept > 0) && !rc.book && times.length > 0;
+    const dismissLine = async (n: string): Promise<void> => {
+        const t = times[Number(n)];
+        if (!t || !("ids" in t)) return;
+        if (await window.lawdie.dismissActivity(t.ids)) { notify(`Dismissed ${clock(t.startedAt)}–${clock(t.endedAt)}. The rest of the row is still in To review.`); onClose(); }
+        else setProblem("That time could not be dismissed. Try again.");
+    };
+    /** Delete (2026-12-31: "a Delete option" for time that should not be there at all): the whole row is dismissed, as its Dismiss does. */
+    const remove = async (): Promise<void> => {
+        if (sample) { notify("On a real row, Delete takes this time out of review without keeping it. The sample deletes nothing."); onClose(); return; }
+        if (!confirm("Delete this time? It leaves To review and is not kept.")) return;
+        if (await window.lawdie.dismissActivity(stretch.activityIDs)) { notify("Deleted. It is listed under Activity → Dismissed."); onClose(); }
+        else setProblem("That time could not be deleted. Try again.");
+    };
     /**
      * Save (2026-11-18: "edit should just save the changes", not keep): what was changed goes back onto the row, which
      * stays in To review. A row carries its matter, description, typed hours and, for one sitting, its times; what only
@@ -1770,13 +1808,14 @@ function KeepSheet({ w, stretch, matter: suggested, initialDescription, projects
                         {idle >= 60 && <label className="row gap check" title="Keep this time without the stretches that had no mouse or keyboard input."><input type="checkbox" checked={leaveOutIdle} title="Keep this time without the stretches that had no mouse or keyboard input." onChange={(e) => setLeaveOutIdle(e.target.checked)} /> Leave out {duration(idle)} idle (no mouse or keyboard for {IDLE_FLAG_SECONDS / 60} minutes or more)</label>}
                         {alreadyKept > 0 && preview && <p className="small">{duration(alreadyKept)} of this is already in time you kept or under the running timer. It is left out; the rest is kept.</p>}
                         <RulesCheck draft={draft} c={check} onFix={onFix} />
-                        {(stretch.sittings > 1 || (left?.length ?? 0) > 1 || alreadyKept > 0) && !rc.book && <Sittings items={intervals(preview ?? { startedAt: stretch.startedAt, endedAt: stretch.endedAt })} />}
+                        {listsTimes && <div><SittingsToggle label={`${times.length} ${times.length === 1 ? "time" : "times"}`} open={timesOpen} what="the times in this row" onClick={() => setTimesOpen((o) => !o)} /></div>}
+                        {listsTimes && timesOpen && <Sittings items={times} onDismiss={(n) => void dismissLine(n)} />}
                         {!rc.book && <p className="muted tiny">{stretch.sittings > 1 ? "Only the sittings count; narrowing the times trims them, and time in other apps between them stays free to keep on its own." : imported ? "Imported time stays within the captured intervals. Any portion you leave out is treated as reviewed." : "Change the times if the work ran longer than what was captured."}</p>}
                         {problem && <p className="danger small">{problem}</p>}
                         {missingTime && <p className="danger small">Enter a {!startText ? "start" : "end"} time.</p>}
                         <div className="row between">
                             <span className="mono accent big">{missingTime ? "—" : hr(hours)}</span>
-                            <span className="row gap"><button type="button" className="quiet" title="Close without saving anything." onClick={onClose}>Cancel</button><button type="button" className="quiet save-row" title="Put these changes on the row and leave it in To review." onClick={() => void saveRow()}>Save</button><button type="submit" className="primary" disabled={missingTime} title={missingTime ? "Enter both times first." : "Keep this as one time entry: it leaves To review."}>Approve</button></span>
+                            <span className="row gap"><button type="button" className="quiet danger" title="Take this time out of review without keeping it." onClick={() => void remove()}>Delete</button><button type="button" className="quiet" title="Close without saving anything." onClick={onClose}>Cancel</button><button type="button" className="quiet save-row" title="Put these changes on the row and leave it in To review." onClick={() => void saveRow()}>Save</button><button type="submit" className="primary" disabled={missingTime} title={missingTime ? "Enter both times first." : "Keep this as one time entry: it leaves To review."}>Approve</button></span>
                         </div>
                     </>
                 )}
@@ -2136,7 +2175,7 @@ function Settings({ state, now, onRules, onTour, onWelcome, onWhatsNew }: { stat
                 </Setting>}
                 {p.importMeetings && <div className="row between wrap gap"><p className="muted tiny">{meetingsLine(w, now)}</p><button className="quiet" type="button" disabled={state.meetings.running} onClick={() => void window.lawdie.meetingsNow()}>{state.meetings.running ? "Checking…" : "Check now"}</button></div>}
                 {p.importMeetings && state.meetings.error && <p className="danger tiny">{state.meetings.error}</p>}
-                <Setting title="Follow delegated emails" detail="When a colleague on your firm's email domain sends an email to an outside recipient with you CC'd, link it back to your earlier preliminary work and surface a completion prompt in Activity → To review. Never starts a clock or bills automatically.">
+                <Setting title="Follow delegated emails" detail="When a colleague on your firm's email domain sends an email to an outside recipient with you CC'd, link it back to your earlier preliminary work and surface a completion prompt in Activity → Delegated. Never starts a clock or bills automatically.">
                     <Toggle on={p.followDelegations === true} onChange={(v) => set("followDelegations", v)} label="Follow delegated emails" tip={{ on: "Stop watching for same-domain delegated email completions.", off: "Watch for same-domain colleague emails where you are CC'd." }} />
                 </Setting>
                 {p.followDelegations && <div className="row between wrap gap"><p className="muted tiny">{delegationsLine(w, now)}</p><button className="quiet" type="button" disabled={state.delegations.running} onClick={() => void window.lawdie.delegationsNow()}>{state.delegations.running ? "Checking…" : "Check now"}</button></div>}

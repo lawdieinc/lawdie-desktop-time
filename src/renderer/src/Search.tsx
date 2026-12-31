@@ -77,17 +77,29 @@ export function SearchBar({ w, onOpen }: { w: Workspace; onOpen: (target: Search
     );
 }
 
-/** Scrolls to the element marked `data-search-id={id}` once it is on screen, and marks it for a moment. */
+/**
+ * Scrolls to the element marked `data-search-id={id}` and marks it for a moment. The screen it is on is still
+ * settling when this is called (its range, tab, page of rows and the row unfolding change in the same breath), so the
+ * one scroll waits until the element is there and has stood still for two frames: started sooner, it aimed at where
+ * the element was and the list moved under it (2026-12-31, "it scrolls in a very buggy way").
+ */
 export function reveal(id: string): void {
-    let tries = 0;
+    const FRAMES_MAX = 120;
+    let frames = 0;
+    let still = 0;
+    let top: number | null = null;
     const look = (): void => {
         const el = document.querySelector<HTMLElement>(`[data-search-id="${CSS.escape(id)}"]`);
-        if (!el) { if (++tries < 20) setTimeout(look, 50); return; }
+        const at = el ? Math.round(el.getBoundingClientRect().top) : null;
+        still = at !== null && at === top ? still + 1 : 0;
+        top = at;
+        if ((!el || still < 2) && ++frames < FRAMES_MAX) { requestAnimationFrame(look); return; }
+        if (!el) return;
         el.scrollIntoView({ block: "center", behavior: "smooth" });
         el.classList.remove("search-flash");
         void el.offsetWidth; // restart the animation
         el.classList.add("search-flash");
         setTimeout(() => el.classList.remove("search-flash"), 2400);
     };
-    setTimeout(look, 0);
+    requestAnimationFrame(look);
 }
