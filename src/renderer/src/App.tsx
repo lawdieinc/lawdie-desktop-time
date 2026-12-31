@@ -1609,7 +1609,7 @@ function Sittings({ items, all, prefs, onDismiss, notify }: { items: (Interval &
         const ended = i.endedBy ? endedText(i, all) : "";
         return (
             <div key={key}>
-                {prev && away >= 30 && <div className="sitting-gap"><span className="sitting-rail" aria-hidden="true" /><span className="tiny muted">{duration(away)} away</span></div>}
+                {prev && away >= 30 && <div className="sitting-gap"><span className="tiny muted">{duration(away)} away</span></div>}
                 <div className="sitting">
                     <span className="sitting-dot" aria-hidden="true" />
                     {a && notify ? <TimeEdit a={a} notify={notify} /> : <span className="small">{clock(i.startedAt)}–{clock(i.endedAt)}</span>}
@@ -1641,7 +1641,7 @@ function Sittings({ items, all, prefs, onDismiss, notify }: { items: (Interval &
                 const away = prev ? (Date.parse(first.startedAt) - Date.parse(prev.endedAt)) / 1000 : 0;
                 return (
                     <div key={`brief-${first.id ?? n}`}>
-                        {!open && prev && away >= 30 && <div className="sitting-gap"><span className="sitting-rail" aria-hidden="true" /><span className="tiny muted">{duration(away)} away</span></div>}
+                        {!open && prev && away >= 30 && <div className="sitting-gap"><span className="tiny muted">{duration(away)} away</span></div>}
                         {!open ? (
                             <div className="sitting brief-fold">
                                 <span className="sitting-dot muted" aria-hidden="true" />
