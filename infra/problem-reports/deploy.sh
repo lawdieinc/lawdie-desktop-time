@@ -12,7 +12,7 @@ SES_IDENTITY=reports.lawdie.co
 # The Linear API key, a SecureString put there by hand (aws ssm put-parameter --type SecureString); never read here.
 LINEAR_KEY_PARAMETER=/lawdie/time-capture/problem-reports/linear-api-key
 LINEAR_TEAM_KEY=LAW
-TIMEOUT=30 # SES, Parameter Store and two Linear calls of 10 s at most
+TIMEOUT=30 # SES, Parameter Store (5 s at most) and two Linear calls of 4 s at most
 DESCRIPTION="Emails Report a problem submissions from the Lawdie Time Capture desktop app and files Linear tickets"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ACCOUNT="$(aws sts get-caller-identity --query Account --output text)"
