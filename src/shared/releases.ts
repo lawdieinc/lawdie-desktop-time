@@ -49,6 +49,41 @@ export type Release = {
 
 export const RELEASES: readonly Release[] = [
     {
+        id: "0.19.3",
+        date: "2026-12-31",
+        title: "Cleaner times, Delete, and a tab for delegated work",
+        intro: "The times inside a row are now short and readable, and you can delete time you do not want straight from where you are looking at it. Delegated work has its own tab, so To review holds only your own time.",
+        items: [
+            {
+                icon: "clock",
+                title: "Times you can read",
+                description: "A row's times are folded away until you ask, with no repeated or same-minute lines.",
+                more: "A row that was worked on in many short sittings used to list every one, so the same minute could appear three times over. Sittings less than a minute apart now read as one time, a sitting that starts and ends in the same minute is not listed, and when there is more than one time they sit behind a small button such as 4 times. This is only how the times are shown: every sitting still counts toward the hours. The line that joined the sittings is gone too.",
+                route: "activity",
+            },
+            {
+                icon: "sparkle",
+                title: "Delete time you do not want",
+                description: "Delete a whole row from Edit time, or one sitting from where you change its times.",
+                more: "The Edit time window has a Delete button that takes the whole row out of To review, after asking once. To remove a single sitting, press its times on the row and choose Delete beside Save and Cancel; the rest of the row stays. Deleted time is not kept or billed, and it is listed under Activity, Dismissed, in case you want it back.",
+                route: "activity",
+            },
+            {
+                icon: "transcript",
+                title: "A Delegated tab",
+                description: "Work you delegated by email now has its own tab in Activity, apart from To review.",
+                more: "If you follow delegated work, the emails waiting for an answer are under Activity, Delegated, with the ones you have already kept or dismissed below them. They no longer sit among your own time in To review. The number beside Activity still counts them, so nothing waits unseen.",
+                route: "activity",
+            },
+            {
+                icon: "compass",
+                title: "Search takes you straight there",
+                description: "Choosing a search result scrolls to it once, smoothly, without jumping around.",
+                more: "Pick a result in the search box and the app opens the screen it is on, waits for the page to settle, then scrolls to it in one smooth movement and marks it for a moment. Before, the page could jump more than once on the way there.",
+            },
+        ],
+    },
+    {
         id: "0.19.0",
         date: "2026-12-22",
         title: "Report a problem, with a picture",

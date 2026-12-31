@@ -891,4 +891,5 @@ sidebar count still counts it. **Pictures on a fed browser row**: when Kiwi's fe
 extension handed it over, `ingestBrowserSegment` returned null and the inbox deleted the pictures; `shotsOntoFed()` now puts
 them on the feed's row (pending, screenshots on, none yet; tested in `feed.test.ts`), and `clipImported()` drops an
 imported row's pictures of time it loses to a call. Seen through the harness and the
-DevTools protocol on scratch workspaces. No What's new entry yet: add one with the release.
+DevTools protocol on scratch workspaces.
+Same day: the line joining sittings is gone (the dots and the "away" notes stay), and version 0.19.3 ships all of it with a What's new entry. No newsletter pictures were taken for it.
