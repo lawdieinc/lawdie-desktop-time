@@ -12,7 +12,6 @@ from email import message_from_bytes as _parse
 from email.policy import default as _policy
 from unittest import mock
 
-from botocore.config import Config
 from botocore.exceptions import ClientError
 
 os.environ.setdefault("AWS_DEFAULT_REGION", "us-east-1")
@@ -309,11 +308,8 @@ class LinearTicket(unittest.TestCase):
 
     def test_timeouts_are_short(self):
         self.assertEqual(handler.LINEAR_TIMEOUT, 4)
-        expected = handler.boto3.client(
-            "ssm", config=Config(connect_timeout=2, read_timeout=3, retries={"max_attempts": 1})
-        )._client_config
         client = handler.ssm._client_config
-        self.assertEqual((client.connect_timeout, client.read_timeout, client.retries), (2, 3, expected.retries))
+        self.assertEqual((client.connect_timeout, client.read_timeout, client.retries["total_max_attempts"]), (2, 3, 1))
 
     def test_little_time_left_skips_the_ticket(self):
         for remaining, filed in ((8999, False), (9000, True)):

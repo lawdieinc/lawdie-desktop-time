@@ -51,7 +51,7 @@ _sent = []
 LINEAR_URL = "https://api.linear.app/graphql"
 LINEAR_TIMEOUT = 4
 # Parameter Store answers fast or not at all; one try, so the ticket never holds the function long.
-SSM_CONFIG = Config(connect_timeout=2, read_timeout=3, retries={"max_attempts": 1})
+SSM_CONFIG = Config(connect_timeout=2, read_timeout=3, retries={"total_max_attempts": 1})
 # Under this much time left (Parameter Store and two Linear calls at most), the ticket is skipped.
 LINEAR_MIN_REMAINING_MS = 9000
 # Parameter Store name of the Linear API key (a SecureString); unset, no ticket is filed.
