@@ -875,6 +875,17 @@ it: role limited to that SES identity, 365-day log group, Vanta tags, two at a t
 recipient is fixed in the function, never taken from the request; a report must carry the app key `PROBLEM_REPORT_KEY` in
 `x-lawdie-key` (the function holds its hash, set by `deploy.sh`; 0.19.0 sends none and is refused); at most `HOURLY_MAX` (20) reports an hour per container,
 then 429).
+2026-12-31: once the email is sent, the Lambda also files a Linear ticket, best effort. The Linear API key is a SecureString in
+Parameter Store named by `LINEAR_KEY_PARAMETER` (`/lawdie/time-capture/problem-reports/linear-api-key`, put there by hand;
+`deploy.sh` never reads it); with the variable unset, or no such parameter, nothing is filed and nothing is logged. The
+ticket goes to the team `LINEAR_TEAM_KEY` (default LAW) as "Time Capture problem: <kind>: <first line>" (80 characters),
+labelled Problem report and App / Desktop Time (looked up by name, never created; a missing one is logged and the ticket
+filed without it). The key, the team and the labels are read once per container. The body is the category, what the person
+wrote, version, platform, OS and screen, a line saying a picture went with the email (the picture stays in the email,
+never on the ticket), and the account last, under Reporter. A failure in Parameter Store or Linear is logged by its class
+and status only (never the key or the report), is not remembered, and the app still gets 201. `deploy.sh` grants
+`ssm:GetParameter` on that one parameter (the default aws/ssm key needs no `kms:Decrypt` grant) and sets the timeout to
+30 s (SES, Parameter Store and two Linear calls of 10 s at most).
 2026-12-31, on main, not released: four things from the Time Capture meeting. **Times that say something**: a row's
 sittings are stored to the second and printed to the minute, so a row read "2:56–2:56" three times over and the same line
 twice. `sittingLines()` (matters.ts, tested in `model.test.ts`) is the one way times are listed now: sittings under a minute
