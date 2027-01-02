@@ -62,7 +62,8 @@ npm run dev | npm test | npm run typecheck | npm run package:mac|win|linux
 Verification flags: `--workspace <path>`, `--route activity|matters|settings|today`, `--click <selector>`,
 `--steps "btn:Keep time||type:input.inline-edit=Text||key:input.inline-edit=Enter"` (a flow, one step a
 second; the kinds are listed in index.ts), `--screenshot <file.png>` (also echoes the renderer console to
-stdout). A hand-written workspace fails validation easily (`matterBy` is `ai`/`person`); build one through
+stdout), `--visible` (with `--screenshot`: the window stays an ordinary, visible one, so a screen recording on a
+machine nobody is using shows the flow; without it the window is see-through). A hand-written workspace fails validation easily (`matterBy` is `ai`/`person`); build one through
 `emptyWorkspace()` + `validate()` in a throwaway vitest file instead. **Look at the
 screenshot** after a renderer change: a blank cream window is a silent failure (a wrong
 preload path or CSP did exactly that on 2026-09-26). Idleness (no input for longer than

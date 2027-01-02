@@ -85,7 +85,8 @@ function createWindow(store: Store, hidden = false): BrowserWindow {
     // Opened at login: straight to the tray; the window waits until someone asks for it.
     // A verification run (--screenshot) stays out of the person's way: shown without focus, see-through, and
     // deaf to the mouse, so it still paints for the capture but nobody can click or type into it.
-    const quiet = !!argValue("--screenshot");
+    // `--visible` keeps it an ordinary window, for a screen recording on a machine nobody is using.
+    const quiet = !!argValue("--screenshot") && !process.argv.includes("--visible");
     if (quiet) { window.setFocusable(false); window.setIgnoreMouseEvents(true); window.setOpacity(0); }
     if (!hidden) window.on("ready-to-show", () => (quiet ? window.showInactive() : window.show()));
     window.on("close", (event) => {
